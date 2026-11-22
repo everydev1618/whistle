@@ -163,3 +163,24 @@ Whistle reads each herdr session's socket to list agents, finds each Claude pane
 disk, and reads questions off the screen while an agent waits. It sends your replies back as
 prompts and key presses through herdr. Details, the API and notes for hacking on it are in
 [docs/how-it-works.md](docs/how-it-works.md).
+
+## Security
+
+Whistle can type into your agents, and your agents can run commands on your Mac, so treat access
+to Whistle like access to your terminal.
+
+- It listens on `127.0.0.1` only, and refuses to start on any other address unless you set
+  `WHISTLE_ALLOW_REMOTE=1`. `tailscale serve` is the way in from your phone.
+- It knows who you are from the `Tailscale-User-Login` header that `tailscale serve` adds. Set
+  `WHISTLE_ALLOWED_USERS`, or anyone on your tailnet gets in.
+- Found a hole? Please open a [private security advisory](https://github.com/everydev1618/whistle/security/advisories/new)
+  rather than a public issue.
+
+## Contributing
+
+Whistle is a personal tool shared as is. Issues and pull requests are welcome. Run `npm test`
+and `npm run lint` before sending one.
+
+## License
+
+[MIT](LICENSE)

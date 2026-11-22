@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { createServer } from '../src/server.js';
+import { createServer, exposureError } from '../src/server.js';
 import { HerdrError } from '../src/herdr.js';
 
 class FakeHub extends EventEmitter {
@@ -108,12 +108,12 @@ test('GET /api/events streams a snapshot, then changes', async () => {
 });
 
 test('only allowed tailnet users get in when a list is set', async () => {
-  const locked = createServer({ hub, allowedUsers: ['etdebruin@github'] });
+  const locked = createServer({ hub, allowedUsers: ['alice@github'] });
   await new Promise(r => locked.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${locked.address().port}/api/agents`;
   assert.equal((await fetch(url)).status, 403);
   assert.equal((await fetch(url, { headers: { 'tailscale-user-login': 'someone@else' } })).status, 403);
-  assert.equal((await fetch(url, { headers: { 'tailscale-user-login': 'etdebruin@github' } })).status, 200);
+  assert.equal((await fetch(url, { headers: { 'tailscale-user-login': 'alice@github' } })).status, 200);
   locked.close();
 });
 
@@ -305,4 +305,10 @@ test('POST /api/route says where spoken words should go, 503 when routing is off
   const off = await post('/api/route', { text: 'fix it' });
   assert.equal(off.status, 503);
   assert.equal((await off.json()).error.code, 'route_off');
+});
+
+test('refuses to listen beyond this Mac unless told to, since the login header can be faked there', () => {
+  for (const host of ['127.0.0.1', 'localhost', '::1', '127.0.0.2']) assert.equal(exposureError({ host }), null);
+  for (const host of ['0.0.0.0', '::', '100.64.1.2', 'my-mac.local']) assert.match(exposureError({ host }), /WHISTLE_ALLOW_REMOTE/);
+  assert.equal(exposureError({ host: '0.0.0.0', allowRemote: true }), null);
 });

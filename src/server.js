@@ -32,6 +32,15 @@ export function appVersion(dir = PUBLIC) {
   return hash.digest('hex').slice(0, 12);
 }
 
+// Whistle trusts the Tailscale-User-Login header, which only `tailscale serve` can vouch for.
+// Listening on anything but loopback lets anyone who reaches the port fake it and drive
+// your agents, so that takes an explicit WHISTLE_ALLOW_REMOTE=1.
+export function exposureError({ host, allowRemote = false }) {
+  if (allowRemote || host === 'localhost' || host === '::1' || /^127\./.test(host)) return null;
+  return `Refusing to listen on ${host}: anyone who can reach it could drive your agents. ` +
+    'Keep HOST=127.0.0.1 and use `tailscale serve`, or set WHISTLE_ALLOW_REMOTE=1 if you put your own auth in front.';
+}
+
 async function readBody(req, limit) {
   let size = 0;
   const chunks = [];

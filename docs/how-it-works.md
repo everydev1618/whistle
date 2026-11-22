@@ -26,7 +26,8 @@ Share → Add to Home Screen.
 | Env | Default | |
 |---|---|---|
 | `PORT` | `7717` | |
-| `HOST` | `127.0.0.1` | keep it local; `tailscale serve` is the way in |
+| `HOST` | `127.0.0.1` | keep it local; `tailscale serve` is the way in. Anything else refuses to start |
+| `WHISTLE_ALLOW_REMOTE` | off | `1` lets `HOST` be non-local. Only with your own auth in front: the login header can be faked |
 | `HERDR_CONFIG_DIR` | `~/.config/herdr` | default session + `sessions/<name>/` |
 | `WHISTLE_CLAUDE_DIRS` | every `~/.claude` and `~/.claude-*` | comma-separated |
 | `WHISTLE_ALLOWED_USERS` | anyone | checked against `Tailscale-User-Login` |

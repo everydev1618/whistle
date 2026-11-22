@@ -73,7 +73,7 @@ test('cloning puts the repo under the root (or its owner\'s root) and reuses a c
     ['gh', 'repo', 'clone', 'Acme/api', path.join(root, 'acme', 'api')],
   ]);
   touch(path.join(root, 'hop', '.git'), 1_000_000);
-  assert.equal(await f.clone('etdebruin/hop'), path.join(root, 'hop'));
+  assert.equal(await f.clone('alice/hop'), path.join(root, 'hop'));
   assert.equal(calls.length, 2, 'existing clone reused');
 });
 

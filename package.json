@@ -1,8 +1,12 @@
 {
   "name": "whistle",
   "version": "0.1.0",
-  "private": true,
   "description": "Steer your herdr agents from your phone with taps instead of a terminal.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/everydev1618/whistle.git"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"
