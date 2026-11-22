@@ -31,7 +31,7 @@ export function routeTitle(r) {
 
 // Picking the wrong space costs nothing; making folders on the Mac waits for a tap.
 export const autoGo = r => r.kind === 'space' || r.kind === 'folder';
-export const AUTO_GO_MS = 3000;
+export const AUTO_GO_MS = 5000;
 
 // What was said comes first, so cards and titles read as you said it.
 export function brainstormPrompt(said) {

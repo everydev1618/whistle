@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt } from '../public/voice.js';
+import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, AUTO_GO_MS } from '../public/voice.js';
 
 test('records in the first type the browser supports', () => {
   assert.equal(recordingType(t => t === 'audio/mp4'), 'audio/mp4'); // iPhone Safari
@@ -40,4 +40,8 @@ test('a brainstorm keeps what was said first and asks Claude to talk, not build'
   assert.match(p, /brainstorm/i);
   assert.match(p, /don't change any files/i);
   assert.match(p, /until I say go/i);
+});
+
+test('a safe route counts down 5 seconds before it starts by itself', () => {
+  assert.equal(AUTO_GO_MS, 5000);
 });
