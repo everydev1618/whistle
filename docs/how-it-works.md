@@ -120,6 +120,22 @@ before sending the next. Queues are saved to `queue.json` in the state dir, wait
 agent asks a question, and are dropped only when the agent's pane is gone from a running
 herdr session.
 
+## Starting Claude in a new tab
+
+`agent.start` types `claude` into the new tab's shell and returns right away; Whistle then
+polls `agent.get` until Claude is ready for input and sends the first prompt. Three ways out:
+
+- **Ready** (about 4s): the first prompt is sent.
+- **Blocked on a question** (e.g. "trust this folder?"): the first prompt is queued until you answer.
+- **Never started**: herdr sees Claude within a second when it launches, so if it hasn't
+  after 8s the shell never ran it. The phone gets `agent_did_not_start` with the last lines
+  of the tab's screen. The usual cause is the shell asking something at startup that eats
+  the typed command (oh-my-zsh's `Would you like to update? [Y/n]` turns `claude` into
+  `laude`); `zstyle ':omz:update' mode reminder` in `~/.zshrc` stops that one.
+
+Messages queued for a pane where Claude never showed up are dropped after 5 minutes.
+Failed actions are written to the log along with who tried them.
+
 ## Questions
 
 Claude writes an AskUserQuestion to its transcript only after it is answered. While it waits,

@@ -168,6 +168,8 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
       return fail(res, 404, 'not_found', 'No such endpoint.');
     } catch (e) {
       if (e instanceof HerdrError) {
+        // Actions that fail would otherwise only reach the phone; keep a trace here.
+        if (req.method !== 'GET') log(`${req.headers['tailscale-user-login'] || 'local'} ${req.method} ${url.pathname} failed: ${e.code} ${e.message}`);
         const code = STATUS_FOR[e.code] ?? (['too_large', 'bad_json', 'bad_queue', 'bad_image', 'bad_audio', 'bad_folder', 'bad_space', 'bad_repo'].includes(e.code) ? 400 : 502);
         return fail(res, code, e.code, e.message);
       }

@@ -25,6 +25,7 @@ function fakeRpc(state) {
       return { agent: { pane_id: params.pane_id, launch_pending: true } };
     }
     if (method === 'agent.get') {
+      if (state.neverStarts) throw new HerdrError('agent_not_found', `agent target ${params.target} not found`);
       if (state.blocked) return { agent: { agent_status: 'blocked', interactive_ready: false } };
       const ready = !(state.loading > 0);
       if (!ready) state.loading--;
@@ -320,6 +321,54 @@ test('without a queue, a blocked start still reports it so the prompt is not los
   await hub.poll();
   await assert.rejects(hub.newAgent('default/w1', { prompt: 'go' }), e => e.code === 'agent_not_ready');
   assert.deepEqual(await hub.newAgent('default/w1', {}), { id: 'default/w1:p9', waiting: true }, 'nothing to lose without a prompt');
+});
+
+test('a new agent whose Claude never starts fails fast with what is on the screen, and queues nothing', async () => {
+  const state = { 'd.sock': [], spaces: { 'd.sock': [{ workspace_id: 'w1', label: 'proj', number: 1, tab_count: 0 }] }, neverStarts: true };
+  const rpc = fakeRpc(state);
+  rpc.screen = "[oh-my-zsh] Would you like to update? [Y/n] claude\n\n m2 ➜  proj laude\nzsh: command not found: laude\n m2 ➜  proj git:(main)\n\n";
+  const queue = new Queue(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'whistle-q-')), 'q.json'));
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', pauseMs: 1, detectMs: 30, queue });
+  await hub.poll();
+  const t0 = Date.now();
+  await assert.rejects(hub.newAgent('default/w1', { prompt: 'go' }), e => {
+    assert.equal(e.code, 'agent_did_not_start');
+    assert.match(e.message, /command not found: laude/);
+    assert.doesNotMatch(e.message, /oh-my-zsh/, 'only the last few lines');
+    return true;
+  });
+  assert.ok(Date.now() - t0 < 1000, 'gives up soon after herdr fails to see Claude');
+  assert.deepEqual(queue.ids(), []);
+  assert.equal(rpc.calls.some(c => c[1] === 'agent.prompt'), false);
+});
+
+test('a new space whose Claude never starts says so too', async () => {
+  const state = { 'd.sock': [], neverStarts: true };
+  const rpc = fakeRpc(state);
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', pauseMs: 1, detectMs: 10 });
+  await assert.rejects(hub.newSpace({ cwd: os.tmpdir(), prompt: 'build it' }), e => e.code === 'agent_did_not_start');
+});
+
+test('queued messages for a pane where Claude never showed up are dropped after a while', async () => {
+  const queue = new Queue(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'whistle-q-')), 'q.json'));
+  queue.add('default/w1:p2', 'check for activity');
+  queue.add('default/w1:p1', 'push it');
+  const pending = { pane_id: 'w1:p2', workspace_id: 'w1', agent_status: 'unknown', launch_pending: true, cwd: '/x/proj' };
+  const state = { 'd.sock': [raw('w1:p1', 'working'), pending] };
+  const hub = new Hub({ sessions: () => sessions, rpc: fakeRpc(state), claudeDir: '/nowhere', queue, staleLaunchMs: 0 });
+  await hub.poll();
+  await hub.poll();
+  assert.deepEqual(queue.ids(), ['default/w1:p1'], 'a working agent keeps its queue');
+});
+
+test('a pane that only briefly has no agent keeps its queue', async () => {
+  const queue = new Queue(path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'whistle-q-')), 'q.json'));
+  queue.add('default/w1:p2', 'go');
+  const state = { 'd.sock': [{ pane_id: 'w1:p2', workspace_id: 'w1', agent_status: 'unknown', cwd: '/x/proj' }] };
+  const hub = new Hub({ sessions: () => sessions, rpc: fakeRpc(state), claudeDir: '/nowhere', queue });
+  await hub.poll();
+  await hub.poll();
+  assert.deepEqual(queue.ids(), ['default/w1:p2']);
 });
 
 test('a new space whose Claude stops on the trust prompt comes back waiting, prompt queued', async () => {

@@ -69,6 +69,7 @@ export function toAgent(session, a) {
     cwd: a.cwd,
     project: (a.cwd || '').split('/').filter(Boolean).pop() || '',
     stateSeq: a.state_change_seq,
+    ...(a.launch_pending && !a.agent ? { launchPending: true } : {}),
   };
 }
 

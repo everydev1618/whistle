@@ -183,6 +183,18 @@ test('every prompt, key press and queued message is logged with the agent and wh
   ]);
 });
 
+test('a failed launch is logged with who tried and why', async () => {
+  const lines = [];
+  const s = createServer({ hub, allowedUsers: [], log: l => lines.push(l) });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${s.address().port}/api/spaces/` + encodeURIComponent('default/w1') + '/agents';
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ prompt: 'slow' }) });
+    assert.equal(r.status, 409);
+  } finally { s.close(); }
+  assert.deepEqual(lines, ['me@x.com POST /api/spaces/default%2Fw1/agents failed: agent_not_ready still starting']);
+});
+
 test('POST /api/uploads saves an image and returns its path on this Mac', async () => {
   const saved = [];
   const uploads = { save: (buf, type) => { if (type === 'image/heic') throw new HerdrError('bad_image', 'no heic'); saved.push([buf.toString(), type]); return '/state/uploads/s.png'; } };

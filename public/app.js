@@ -84,8 +84,14 @@ function localGet(k) { try { return localStorage.getItem(k); } catch { return nu
 function localSet(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } }
 
 // ---------- data ----------
-async function api(path, body) {
-  const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+async function api(path, body, { timeoutMs = 0 } = {}) {
+  const opts = body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {};
+  if (timeoutMs) opts.signal = AbortSignal.timeout(timeoutMs);
+  let r;
+  try { r = await fetch(path, opts); } catch (e) {
+    if (e.name === 'TimeoutError') throw Object.assign(new Error('no answer from the Mac in time. Claude may still be starting; check the space.'), { code: 'timeout' });
+    throw e;
+  }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(data.error?.message || `HTTP ${r.status}`), { code: data.error?.code, status: r.status });
   return data;
@@ -376,10 +382,14 @@ function newAgentSheet(spaceId) {
   $('#na-label').focus();
 }
 
+// The server waits up to about 45s for Claude to come up in a new tab; past a minute
+// something is wrong (or iOS dropped the request), so stop showing "Starting Claude…".
+const LAUNCH_MS = 60_000;
+
 // A new Claude tab in the space, opened once herdr reports it. Throws after telling you why.
 async function startAgent(spaceId, label, prompt, started = () => {}) {
   try {
-    const { id, waiting } = await api(`/api/spaces/${encodeURIComponent(spaceId)}/agents`, { label, prompt });
+    const { id, waiting } = await api(`/api/spaces/${encodeURIComponent(spaceId)}/agents`, { label, prompt }, { timeoutMs: LAUNCH_MS });
     started();
     if (waiting) toast(startupNote(prompt), null, 6000);
     else if (prompt.trim()) showPending(id, prompt.trim());
@@ -387,7 +397,7 @@ async function startAgent(spaceId, label, prompt, started = () => {}) {
     for (let i = 0; i < 20 && !state.agents.has(id); i++) await new Promise(r => setTimeout(r, 250));
     location.hash = `a=${encodeURIComponent(id)}`;
   } catch (err) {
-    toast(err.code === 'agent_not_ready' ? 'Claude is waiting on something in the new tab. Open it in herdr.' : `Not started: ${err.message}`, null, 5000);
+    toast(err.code === 'agent_not_ready' ? 'Claude is waiting on something in the new tab. Open it in herdr.' : `Not started: ${err.message}`, null, err.code === 'agent_did_not_start' ? 10000 : 5000);
     throw err;
   }
 }
@@ -558,14 +568,14 @@ function defaultSession() {
 // A new space with Claude in it, opened once herdr reports it. Throws after telling you why.
 async function startSpace(body, started = () => {}) {
   try {
-    const { id, waiting } = await api('/api/spaces', { session: defaultSession(), ...body });
+    const { id, waiting } = await api('/api/spaces', { session: defaultSession(), ...body }, { timeoutMs: LAUNCH_MS });
     started();
     if (waiting) toast(startupNote(body.prompt), null, 6000);
     else if (body.prompt?.trim()) showPending(id, body.prompt.trim());
     for (let i = 0; i < 20 && !state.agents.has(id); i++) await new Promise(r => setTimeout(r, 250));
     location.hash = `a=${encodeURIComponent(id)}`;
   } catch (err) {
-    toast(err.code === 'agent_not_ready' ? 'Claude is waiting on something in the new space. Open it in herdr.' : `Not created: ${err.message}`, null, 5000);
+    toast(err.code === 'agent_not_ready' ? 'Claude is waiting on something in the new space. Open it in herdr.' : `Not created: ${err.message}`, null, err.code === 'agent_did_not_start' ? 10000 : 5000);
     throw err;
   }
 }

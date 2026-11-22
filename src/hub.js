@@ -57,11 +57,14 @@ export class Hub extends EventEmitter {
   #nudged = false;
 
   #handoff = new Map(); // id -> { sentAt, sawWorking } after sending a queued message
+  #noAgentSince = new Map(); // id -> when a queued-for pane was first seen with herdr's launch still pending
 
-  constructor({ sessions, rpc = defaultRpc, claudeDir, intervalMs = 1500, vocab = DEFAULT_VOCAB, nextSteps = null, queue = null, recheckMs = 10_000, pauseMs = 300, nudgeMs = 150 }) {
+  constructor({ sessions, rpc = defaultRpc, claudeDir, intervalMs = 1500, vocab = DEFAULT_VOCAB, nextSteps = null, queue = null, recheckMs = 10_000, pauseMs = 300, nudgeMs = 150, detectMs = 8000, staleLaunchMs = 5 * 60_000 }) {
     super();
     this.nudgeMs = nudgeMs;
     this.pauseMs = pauseMs;
+    this.detectMs = detectMs;
+    this.staleLaunchMs = staleLaunchMs;
     this.recheckMs = recheckMs;
     this.queue = queue;
     this.vocab = vocab;
@@ -112,7 +115,20 @@ export class Hub extends EventEmitter {
     for (const id of this.queue.ids()) if (!running.has(id.split('/')[0])) live.add(id);
     for (const id of this.queue.prune(live)) console.error(`dropped queued messages for ${id}: agent is gone`);
 
+    // A launch that never got Claude running (say the shell ate the command) leaves a
+    // pane herdr still lists as pending. Its queue would wait forever, so give up on it.
     const now = Date.now();
+    for (const a of agents) {
+      if (!a.launchPending || !this.queue.list(a.id).length) { this.#noAgentSince.delete(a.id); continue; }
+      const since = this.#noAgentSince.get(a.id) ?? now;
+      this.#noAgentSince.set(a.id, since);
+      if (now - since < this.staleLaunchMs) continue;
+      for (const item of this.queue.list(a.id)) this.queue.remove(a.id, item.id);
+      this.#noAgentSince.delete(a.id);
+      console.error(`dropped queued messages for ${a.id}: Claude never started in it`);
+      this.emit('change', { type: 'changed', agent: this.#merged(a.id), from: a.status });
+    }
+
     for (const a of agents) {
       const h = this.#handoff.get(a.id);
       if (a.status === 'working') { if (h) h.sawWorking = true; continue; }
@@ -315,7 +331,10 @@ export class Hub extends EventEmitter {
   }
 
   // herdr won't start an agent until the new tab's shell is at its prompt, and
-  // agent.start returns before Claude is up, so wait on both (about 30s at most).
+  // agent.start returns before Claude is up, so wait on both. herdr sees Claude within
+  // a second when it starts; if it hasn't after detectMs, the shell never ran it (say
+  // a prompt from the shell ate the command), so say what's on the screen instead of
+  // waiting out the full 30s.
   async #startClaude(socket, name, pane) {
     const pause = () => new Promise(r => setTimeout(r, this.pauseMs));
     for (let i = 0; ; i++) {
@@ -324,13 +343,26 @@ export class Hub extends EventEmitter {
         await pause();
       }
     }
+    const started = Date.now();
+    let seen = false;
     for (let i = 0; i < 100; i++) {
       const { agent } = await this.rpc(socket, 'agent.get', { target: pane }).catch(() => ({}));
       if (agent?.interactive_ready) return;
       if (agent?.agent_status === 'blocked') throw new HerdrError('agent_not_ready', 'Claude stopped on a question while starting.');
+      seen ||= !!agent?.agent || (!!agent?.agent_status && agent.agent_status !== 'unknown');
+      if (!seen && Date.now() - started >= this.detectMs) throw await this.#didNotStart(socket, pane);
       await pause();
     }
     throw new HerdrError('agent_not_ready', 'Claude did not finish starting.');
+  }
+
+  async #didNotStart(socket, pane) {
+    let tail = '';
+    try {
+      const r = await this.rpc(socket, 'agent.read', { target: pane, source: 'visible' });
+      tail = (r?.read?.text || '').split('\n').map(l => l.trimEnd()).filter(Boolean).slice(-3).join(' / ');
+    } catch { /* screen unreadable */ }
+    return new HerdrError('agent_did_not_start', `Claude didn't start in the new tab.${tail ? ` Its screen: ${clip(tail, 200)}` : ''}`);
   }
 
   async keys(id, keys) {
