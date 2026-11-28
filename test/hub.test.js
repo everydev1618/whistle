@@ -16,9 +16,9 @@ function fakeRpc(state) {
     if (method === 'agent.list') return { agents: state[socket] || [] };
     if (method === 'workspace.list') return { workspaces: state.spaces?.[socket] || [] };
     if (method === 'pane.list') return { panes: (state[socket] || []).filter(a => a.workspace_id === params.workspace_id) };
-    if (method === 'workspace.create') return { workspace: { workspace_id: 'w5' }, tab: { tab_id: 'w5:t1' }, root_pane: { pane_id: 'w5:p1' } };
+    if (method === 'workspace.create') return { workspace: { workspace_id: 'w5' }, tab: { tab_id: `w5:t${state.tab || '1'}` }, root_pane: { pane_id: 'w5:p1' } };
     if (method === 'workspace.close') return { ok: true };
-    if (method === 'tab.create') return { tab: { tab_id: `${params.workspace_id}:t9` }, root_pane: { pane_id: `${params.workspace_id}:p9` } };
+    if (method === 'tab.create') return { tab: { tab_id: `${params.workspace_id}:t${state.tab || '9'}` }, root_pane: { pane_id: `${params.workspace_id}:p9` } };
     if (method === 'agent.start') {
       fn.onStart?.();
       if (state.busy > 0) { state.busy--; throw new HerdrError('agent_pane_busy', 'not an available shell'); }
@@ -291,6 +291,18 @@ test('a new agent with no name is named from its prompt, and an empty prompt sen
   await hub.newAgent('default/w1', { prompt: 'Fix the login bug on mobile please' });
   assert.equal(rpc.calls.filter(c => c[1] === 'tab.create').at(-1)[2].label, 'Fix the login bug');
   await assert.rejects(hub.newAgent('default/w7', {}), e => e.code === 'not_found');
+});
+
+test('herdr agent names stay lowercase once tab ids pass 9 (t9, tA, tB…)', async () => {
+  const state = { 'd.sock': [], spaces: { 'd.sock': [{ workspace_id: 'wM', label: 'everydev', number: 2, tab_count: 9 }] }, tab: 'A' };
+  const rpc = fakeRpc(state);
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', pauseMs: 0 });
+  await hub.poll();
+  await hub.newAgent('default/wM', { label: 'Community' });
+  assert.equal(rpc.calls.find(c => c[1] === 'agent.start')[2].name, 'community-ta');
+  state.tab = 'B';
+  await hub.newSpace({ cwd: os.tmpdir(), label: 'Pricing' });
+  assert.equal(rpc.calls.filter(c => c[1] === 'agent.start').at(-1)[2].name, 'pricing-tb');
 });
 
 test('a new agent waits for the tab\'s shell, then for Claude to be ready, before the first prompt', async () => {

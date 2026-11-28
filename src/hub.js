@@ -44,6 +44,13 @@ export function summarize(agent, transcript, question, { vocab = DEFAULT_VOCAB, 
   };
 }
 
+// herdr agent names: a lowercase letter first, then [a-z0-9_-], at most 32. The tab
+// part is lowercased too, since tab ids go t9, tA, tB… once a space has had ten tabs.
+function agentName(label, tabId) {
+  const slug = label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 24) || 'agent';
+  return `${slug}-t${tabId.split(':t')[1]}`.toLowerCase();
+}
+
 export class Hub extends EventEmitter {
   #raw = new Map();     // id -> agent as herdr reports it
   #extra = new Map();   // id -> summary fields
@@ -281,9 +288,7 @@ export class Hub extends EventEmitter {
     const cwd = panes.find(p => p.agent)?.cwd || panes[0]?.cwd;
     const made = await this.rpc(socket, 'tab.create', { workspace_id: space.workspaceId, ...(cwd ? { cwd } : {}), label: name });
     const pane = made.root_pane.pane_id;
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 24) || 'agent';
-    const tab = made.tab.tab_id.split(':t')[1];
-    return { id: `${space.session}/${pane}`, ...await this.#launch(socket, `${space.session}/${pane}`, `${slug}-t${tab}`, pane, prompt) };
+    return { id: `${space.session}/${pane}`, ...await this.#launch(socket, `${space.session}/${pane}`, agentName(name, made.tab.tab_id), pane, prompt) };
   }
 
   // Opens a new herdr workspace in a folder on this Mac and starts Claude in it.
@@ -299,9 +304,8 @@ export class Hub extends EventEmitter {
     const name = label.trim() || path.basename(path.resolve(dir));
     const made = await this.rpc(s.socket, 'workspace.create', { label: name, cwd: dir, focus: false });
     const pane = made.root_pane.pane_id;
-    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^[^a-z]+|-+$/g, '').slice(0, 24) || 'agent';
     const id = `${s.name}/${pane}`;
-    return { spaceId: `${s.name}/${made.workspace.workspace_id}`, id, ...await this.#launch(s.socket, id, `${slug}-t${made.tab.tab_id.split(':t')[1]}`, pane, prompt) };
+    return { spaceId: `${s.name}/${made.workspace.workspace_id}`, id, ...await this.#launch(s.socket, id, agentName(name, made.tab.tab_id), pane, prompt) };
   }
 
   // Closes the herdr workspace, which ends every pane in it.
