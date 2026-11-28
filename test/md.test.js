@@ -32,3 +32,28 @@ test('a quote line does not swallow the paragraph above it', () => {
   const blocks = mdBlocks('Intro line\n> quoted');
   assert.deepEqual(blocks.map(b => b.tag), ['p', 'blockquote']);
 });
+
+test('a markdown table becomes a table instead of a paragraph of pipes', () => {
+  const blocks = mdBlocks('Here:\n\n| Name | **Size** |\n|------|:---:|\n| a.js | `12` |\n| b.js | 3 |\n\nDone.');
+  assert.deepEqual(blocks.map(b => b.tag), ['p', 'table', 'p']);
+  assert.equal(blocks[1].html,
+    '<thead><tr><th>Name</th><th><strong>Size</strong></th></tr></thead>' +
+    '<tbody><tr><td>a.js</td><td><code>12</code></td></tr><tr><td>b.js</td><td>3</td></tr></tbody>');
+  assert.equal(blocks[1].text, 'Name | Size\na.js | 12\nb.js | 3');
+});
+
+test('a table without outer pipes, and an escaped pipe inside a cell', () => {
+  const [t] = mdBlocks('a | b\n--- | ---\nx \\| y | z');
+  assert.equal(t.tag, 'table');
+  assert.equal(t.html, '<thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>x | y</td><td>z</td></tr></tbody>');
+});
+
+test('a line with pipes but no separator row stays a paragraph', () => {
+  const [p] = mdBlocks('use a | b here\nand more');
+  assert.equal(p.tag, 'p');
+});
+
+test('a table right under a paragraph line still splits off', () => {
+  const blocks = mdBlocks('Results:\n| a | b |\n|---|---|\n| 1 | 2 |');
+  assert.deepEqual(blocks.map(b => b.tag), ['p', 'table']);
+});
