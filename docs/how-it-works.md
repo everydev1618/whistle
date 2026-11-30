@@ -103,12 +103,19 @@ after anything typed and sent (or queued, if the agent is working). Slide off th
 About 1s for a short message once the model is warm. Whisper's usual words for silence ("you",
 "Thank you.") count as nothing said.
 
-**Tap to brainstorm.** Tap any of the three mics instead of holding it and it keeps listening
-hands-free until you tap it again or press Send (Cancel throws it away). The screen stays awake
-meanwhile, since a locked phone stops the mic. What you said goes out with a note asking Claude to
-think it through with you and change nothing until you say go; in a space the new tab is named
-Brainstorm. On the home screen, a brainstorm that fits no space, folder or repo comes back as a new
-repo named for the idea ("New repo ~/Code/tide-alerts"); change the name on the card, then tap to start it.
+**Tap for hands-free.** Tap any of the three mics instead of holding it and it keeps listening
+until you pick **Do it** or **Think it through** (Cancel throws it away; tapping the mic again
+sends with a guess). The screen stays awake meanwhile, since a locked phone stops the mic.
+
+**Do it or think it through.** How long you press only decides hands-free or not; whether Claude
+should act or just talk is separate. Think it through sends what you said with a note asking Claude
+to think it through with you and change nothing until you say go; in a space the new tab is named
+Brainstorm. When you didn't pick (hold-to-talk, or a second tap), `spokenIntent` in `voice.js`
+guesses from the words: "brainstorm" said first (and dropped), or an opener like "what if", "let's
+think about", "what do you think". On the home screen Haiku also returns `think` with the route,
+and the card shows a Do it / Think it through switch, preset to your pick or the guess, that you can
+flip before it starts. A brainstorm that fits no space, folder or repo comes back as a new repo
+named for the idea ("New repo ~/Code/tide-alerts"); change the name on the card, then tap to start it.
 Two minutes of talk transcribes in about 3s; the limit is 15 minutes per step.
 
 The home screen has one too, for anything: "in whistle, make the toast stay longer", "start a new

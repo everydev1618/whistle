@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Router, buildRoutePrompt, cleanRoute } from '../src/route.js';
+import { Router, buildRoutePrompt, cleanRoute, ROUTE_SCHEMA, ROUTE_SYSTEM } from '../src/route.js';
 
 const ctx = {
   spaces: [
@@ -102,4 +102,15 @@ test('the router passes the brainstorm along to the model', async () => {
   const r = new Router({ hub: { agents: () => [], spaces: () => [] }, folders: null, run: async p => { prompts.push(p); return { kind: 'init', target: 'Mood board', label: 'Mood board', prompt: 'what if mood boards' }; } });
   assert.deepEqual(await r.route('what if mood boards', { brainstorm: true }), { kind: 'init', label: 'Mood board', where: 'mood-board', prompt: 'what if mood boards' });
   assert.match(prompts[0], /brainstorm/i);
+});
+
+test('the model guesses whether they were thinking out loud, and the route carries it', () => {
+  assert.equal(JSON.parse(ROUTE_SCHEMA).properties.think.type, 'boolean');
+  assert.ok(JSON.parse(ROUTE_SCHEMA).required.includes('think'));
+  assert.match(ROUTE_SYSTEM, /"think"/);
+  const sp = { id: 'default/w1', label: 'proj' };
+  assert.equal(cleanRoute({ kind: 'space', target: 'default/w1', label: '', prompt: 'p', think: true }, { spaces: [sp] }, 'p').think, true);
+  assert.equal(cleanRoute({ kind: 'unsure', target: '', label: '', prompt: 'p', think: true }, {}, 'p').think, true);
+  assert.equal(cleanRoute({ kind: 'space', target: 'default/w1', label: '', prompt: 'p', think: false }, { spaces: [sp] }, 'p').think, undefined);
+  assert.equal(cleanRoute({ kind: 'space', target: 'default/w1', label: '', prompt: 'p', think: 'yes' }, { spaces: [sp] }, 'p').think, undefined);
 });

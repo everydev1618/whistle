@@ -10,7 +10,8 @@ The user held the mic on the home screen and said something. Decide where it sho
 - "init": start a brand new repo. target = the name for it, as said.
 - "unsure": it doesn't say or imply a project, or it could be several. target = "".
 "prompt" is what to send the new agent: what they said, minus the routing words ("in whistle", "start a new repo called x", "clone y and"). Keep their words and tone otherwise; transcription may have misspelled project names, so match by sound.
-"label" is a 1 to 4 word tab name for the task, sentence case.`;
+"label" is a 1 to 4 word tab name for the task, sentence case.
+"think" is true when they're thinking out loud: exploring an idea, weighing options or asking what Claude thinks, rather than asking for something to be done. false for a task.`;
 
 export const ROUTE_SCHEMA = JSON.stringify({
   type: 'object',
@@ -19,8 +20,9 @@ export const ROUTE_SCHEMA = JSON.stringify({
     target: { type: 'string' },
     label: { type: 'string' },
     prompt: { type: 'string' },
+    think: { type: 'boolean' },
   },
-  required: ['kind', 'target', 'label', 'prompt'],
+  required: ['kind', 'target', 'label', 'prompt', 'think'],
 });
 
 const MAX_FOLDERS = 250;
@@ -42,7 +44,13 @@ export function buildRoutePrompt({ text, brainstorm = false, spaces = [], folder
 }
 
 // Turns the model's answer into a route, or `unsure` when it doesn't hold up.
-export function cleanRoute(out, { spaces = [], folders = [], repos = [] }, said) {
+// A route carries `think: true` when the model heard thinking out loud.
+export function cleanRoute(out, ctx, said) {
+  const route = placeRoute(out, ctx, said);
+  return out?.think === true ? { ...route, think: true } : route;
+}
+
+function placeRoute(out, { spaces = [], folders = [], repos = [] }, said) {
   const prompt = (typeof out?.prompt === 'string' && out.prompt.trim()) || said.trim();
   const label = typeof out?.label === 'string' ? clip(out.label.trim(), 40) : '';
   const unsure = { kind: 'unsure', label: '', prompt };

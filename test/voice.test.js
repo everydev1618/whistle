@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, AUTO_GO_MS } from '../public/voice.js';
+import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, spokenIntent, AUTO_GO_MS } from '../public/voice.js';
 
 test('records in the first type the browser supports', () => {
   assert.equal(recordingType(t => t === 'audio/mp4'), 'audio/mp4'); // iPhone Safari
@@ -44,4 +44,21 @@ test('a brainstorm keeps what was said first and asks Claude to talk, not build'
 
 test('a safe route counts down 5 seconds before it starts by itself', () => {
   assert.equal(AUTO_GO_MS, 5000);
+});
+
+test('saying "brainstorm" first makes it a brainstorm and drops the word', () => {
+  assert.deepEqual(spokenIntent('Brainstorm: what if spaces had a mood board?'), { text: 'what if spaces had a mood board?', think: true });
+  assert.deepEqual(spokenIntent('brainstorming, a tide app'), { text: 'a tide app', think: true });
+});
+
+test('thinking-out-loud openers count as a brainstorm and keep their words', () => {
+  for (const said of ["Let's think about the onboarding.", 'What if the toast stayed longer?', "I'm thinking out loud here, maybe drop the queue.", 'What do you think about tabs?', "I've been wondering whether to split the hub."]) {
+    assert.deepEqual(spokenIntent(said), { text: said, think: true }, said);
+  }
+});
+
+test('anything else is a task', () => {
+  for (const said of ['Make the toast stay longer.', 'Fix the brainstorm button.', 'Think of a better name for the repo and rename it.', 'Ship it.']) {
+    assert.deepEqual(spokenIntent(said), { text: said, think: false }, said);
+  }
 });

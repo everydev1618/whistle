@@ -2,7 +2,7 @@ import { mdBlocks } from './md.js';
 import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces } from './herd.js';
 import { withImages } from './attach.js';
 import { browserSupport, currentSubscription, enable as enablePush, disable as disablePush, worker as pushWorker } from './push.js';
-import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, AUTO_GO_MS, CANCEL_PX } from './voice.js';
+import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, spokenIntent, AUTO_GO_MS, CANCEL_PX } from './voice.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -465,13 +465,18 @@ function deleteSpace(sp, mine) {
 
 // Something said into the home-screen mic: Haiku on the Mac picks where it goes,
 // this card shows it. Safe places start by themselves after a moment unless you touch the card.
-function routeSheet(said, { brainstorm = false } = {}) {
+// `think` is what you picked on the hands-free panel; null means hold-to-talk, so it's a guess
+// (yours from the words, then Haiku's) shown on the card where one tap flips it.
+function routeSheet(spoken, { think: picked = null } = {}) {
+  const heard = spokenIntent(spoken), said = heard.text;
+  let think = picked ?? heard.think;
   closeSheet();
   const scrim = Object.assign(document.createElement('div'), { className: 'scrim' });
   const sheet = Object.assign(document.createElement('form'), { className: 'sheet make route' });
   sheet.innerHTML = `<b class="ct" id="rt-title">Working out where that goes…</b>
     <p class="note" id="rt-sub"></p>
-    ${brainstorm ? '<p class="note">Goes as a brainstorm: Claude talks it through with you and changes nothing until you say go.</p>' : ''}
+    <div class="seg intent" role="group" aria-label="How it goes"><button type="button" data-think="0">Do it</button><button type="button" data-think="1">Think it through</button></div>
+    <p class="note" id="rt-think"></p>
     <input id="rt-name" aria-label="Name for the new repo" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" hidden>
     <textarea id="rt-prompt" aria-label="Message">${esc(said)}</textarea>
     <div class="else" id="rt-else" hidden>
@@ -501,8 +506,19 @@ function routeSheet(said, { brainstorm = false } = {}) {
   // Touching the card means you want a look first.
   ['pointerdown', 'focusin', 'input'].forEach(ev => sheet.addEventListener(ev, e => { if (e.target !== go) stopCountdown(); }));
 
+  const drawThink = () => {
+    sheet.querySelectorAll('[data-think]').forEach(b => b.classList.toggle('on', (b.dataset.think === '1') === think));
+    $('#rt-think', sheet).textContent = think ? 'Claude talks it through with you and changes nothing until you say go.' : 'Claude gets on with it.';
+  };
+  $('.intent', sheet).onclick = e => {
+    const b = e.target.closest('[data-think]');
+    if (b) { think = picked = b.dataset.think === '1'; drawThink(); } // yours now, so Haiku's guess won't undo it
+  };
+  drawThink();
+
   const show = r => {
     route = r;
+    if (picked === null && r.think && !think) { think = true; drawThink(); }
     title.textContent = routeTitle(r);
     sub.hidden = !(r.kind === 'init' || r.kind === 'clone');
     sub.textContent = r.kind === 'init' ? 'Makes the folder and runs git init.' : r.kind === 'clone' ? 'Clones it into ~/Code first.' : '';
@@ -545,14 +561,14 @@ function routeSheet(said, { brainstorm = false } = {}) {
     stopCountdown();
     drawPicks();
   };
-  $('#rt-newspace', sheet).onclick = () => { const p = brainstorm ? brainstormPrompt(text.value) : text.value; close(); newSpaceSheet({ prompt: p }); };
+  $('#rt-newspace', sheet).onclick = () => { const p = think ? brainstormPrompt(text.value) : text.value; close(); newSpaceSheet({ prompt: p }); };
 
   sheet.onsubmit = async e => {
     e.preventDefault();
     if (!route || route.kind === 'unsure' || go.disabled) return;
     stopCountdown();
-    const prompt = brainstorm ? brainstormPrompt(text.value) : text.value;
-    const label = route.label || (brainstorm ? 'Brainstorm' : '');
+    const prompt = think ? brainstormPrompt(text.value) : text.value;
+    const label = route.label || (think ? 'Brainstorm' : '');
     go.disabled = true;
     go.textContent = route.kind === 'clone' ? 'Cloning…' : 'Starting Claude…';
     try {
@@ -565,7 +581,7 @@ function routeSheet(said, { brainstorm = false } = {}) {
   };
 
   document.body.append(scrim, sheet);
-  api('/api/route', { text: said, brainstorm })
+  api('/api/route', { text: said, brainstorm: think })
     .then(r => { if (!closed) show(r); })
     .catch(err => { if (!closed) { show({ kind: 'unsure', label: '', prompt: said }); toast(`Couldn't pick a place: ${err.message}`, null, 4000); } });
 }
@@ -1213,16 +1229,18 @@ $('#composer').addEventListener('submit', async e => {
 
 // ---------- hold to talk ----------
 // Hold the mic and talk; let go to send, slide away to throw it away.
-// Tap it instead to talk hands-free (a brainstorm) until you tap it again or press Send.
-// The phone records, whisper on the Mac turns it into text, then `onText(text, { brainstorm })` decides where it goes.
+// Tap it instead to talk hands-free until you tap it again or pick "Do it" / "Think it through".
+// The phone records, whisper on the Mac turns it into text, then `onText(text, { think })` decides
+// where it goes. think is true/false when you picked, null when you didn't (so it's a guess).
 let talking = null; // the mic that's recording, so two never run at once
-$('#rec-go').onclick = () => talking?.finish('send');
+$('#rec-go').onclick = () => talking?.finish('send', false);
+$('#rec-think').onclick = () => talking?.finish('send', true);
 $('#rec-x').onclick = () => talking?.finish('cancel');
 
 function holdToTalk(btn, onText) {
   let pressing = false, free = false, busy = false, rec = null, stream = null, chunks = [], t0 = 0, down = 0, x0 = 0, y0 = 0, tick = null, lock = null;
   const panel = $('#rec');
-  const me = { finish: outcome => finish(outcome) };
+  const me = { finish: (outcome, think) => finish(outcome, think) };
   const label = btn.querySelector('span'), idleLabel = label?.innerHTML; // the big bars say what a tap does now
   const show = (cls, title, sub) => {
     panel.hidden = false;
@@ -1234,7 +1252,7 @@ function holdToTalk(btn, onText) {
     btn.classList.toggle('on', cls === 'on' || cls === 'free');
     btn.classList.toggle('away', cls === 'away');
     btn.classList.toggle('busy', cls === 'busy');
-    if (label) label.innerHTML = cls === 'free' ? 'Tap to send<small>Brainstorming</small>' : idleLabel;
+    if (label) label.innerHTML = cls === 'free' ? 'Tap to send<small>Hands-free</small>' : idleLabel;
   };
   const reset = () => {
     clearInterval(tick);
@@ -1249,33 +1267,33 @@ function holdToTalk(btn, onText) {
     if (label) label.innerHTML = idleLabel;
   };
   const clock = () => { const s = Math.floor((Date.now() - t0) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
-  const title = () => `${free ? 'Brainstorming' : 'Listening'}… ${clock()}`;
+  const title = () => `Listening… ${clock()}`;
 
   const goFree = () => {
     free = true;
     navigator.vibrate?.([10, 60, 10]);
-    show('free', title(), 'Talk as long as you like. Tap the mic or Send when you\'re done.');
+    show('free', title(), 'Talk as long as you like, then pick how it goes.');
     navigator.wakeLock?.request('screen').then(l => { lock = l; }).catch(() => {}); // a locked screen stops the mic
   };
 
-  const finish = outcome => {
+  const finish = (outcome, think = null) => {
     const r = rec;
     if (!r) return reset();
-    const brainstorm = free;
+    const long = free;
     clearInterval(tick);
     r.onstop = async () => {
       const blob = new Blob(chunks, { type: r.mimeType || 'audio/mp4' });
       reset();
       if (outcome === 'cancel') return;
       busy = true;
-      show('busy', 'Transcribing…', brainstorm ? 'A long one takes a few seconds' : 'One moment');
+      show('busy', 'Transcribing…', long ? 'A long one takes a few seconds' : 'One moment');
       try {
         const res = await fetch('/api/transcribe', { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
         reset();
         if (!data.text) toast("Didn't catch that. Try again a little closer.");
-        else await onText(data.text, { brainstorm });
+        else await onText(data.text, { think });
       } catch (err) {
         reset();
         toast(`Not transcribed: ${err.message}`, null, 5000);
@@ -1287,7 +1305,7 @@ function holdToTalk(btn, onText) {
   btn.addEventListener('contextmenu', e => e.preventDefault());
   btn.addEventListener('pointerdown', async e => {
     e.preventDefault();
-    if (free && talking === me) return finish('send'); // the second tap ends a brainstorm
+    if (free && talking === me) return finish('send'); // the second tap ends it; how it goes is guessed
     if (pressing || busy || rec || talking) return;
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('This browser cannot record audio.');
     talking = me;
@@ -1330,13 +1348,17 @@ function holdToTalk(btn, onText) {
 }
 
 // On the home screen: Haiku picks the space, folder or repo; the card confirms it.
-holdToTalk($('#home-mic'), (text, { brainstorm }) => routeSheet(text, { brainstorm }));
+holdToTalk($('#home-mic'), (text, { think }) => routeSheet(text, { think }));
 // In a space: what you said starts a new agent there.
-holdToTalk($('#sp-mic'), (text, { brainstorm }) => startAgent(state.spaceId, brainstorm ? 'Brainstorm' : '', brainstorm ? brainstormPrompt(text) : text).catch(() => {}));
+holdToTalk($('#sp-mic'), (spoken, { think }) => {
+  const heard = spokenIntent(spoken), t = think ?? heard.think;
+  startAgent(state.spaceId, t ? 'Brainstorm' : '', t ? brainstormPrompt(heard.text) : heard.text).catch(() => {});
+});
 // In an agent: it goes in the composer after anything typed, and sends (or queues).
-holdToTalk($('#mic'), (text, { brainstorm }) => {
-  draft.value = spokenDraft(draft.value, text);
-  if (brainstorm) draft.value = brainstormPrompt(draft.value);
+holdToTalk($('#mic'), (spoken, { think }) => {
+  const heard = spokenIntent(spoken);
+  draft.value = spokenDraft(draft.value, heard.text);
+  if (think ?? heard.think) draft.value = brainstormPrompt(draft.value);
   grow(draft);
   $('#composer').requestSubmit();
 });
