@@ -405,9 +405,9 @@ function newAgentSheet(spaceId) {
 const LAUNCH_MS = 60_000;
 
 // A new Claude tab in the space, opened once herdr reports it. Throws after telling you why.
-async function startAgent(spaceId, label, prompt, started = () => {}) {
+async function startAgent(spaceId, label, prompt, started = () => {}, { plan = false } = {}) {
   try {
-    const { id, waiting } = await api(`/api/spaces/${encodeURIComponent(spaceId)}/agents`, { label, prompt }, { timeoutMs: LAUNCH_MS });
+    const { id, waiting } = await api(`/api/spaces/${encodeURIComponent(spaceId)}/agents`, { label, prompt, ...(plan ? { plan } : {}) }, { timeoutMs: LAUNCH_MS });
     started();
     if (waiting) toast(startupNote(prompt), null, 6000);
     else if (prompt.trim()) showPending(id, prompt.trim());
@@ -561,7 +561,7 @@ function routeSheet(spoken, { think: picked = null } = {}) {
     stopCountdown();
     drawPicks();
   };
-  $('#rt-newspace', sheet).onclick = () => { const p = think ? brainstormPrompt(text.value) : text.value; close(); newSpaceSheet({ prompt: p }); };
+  $('#rt-newspace', sheet).onclick = () => { const p = think ? brainstormPrompt(text.value) : text.value; close(); newSpaceSheet({ prompt: p, plan: think }); };
 
   sheet.onsubmit = async e => {
     e.preventDefault();
@@ -572,8 +572,8 @@ function routeSheet(spoken, { think: picked = null } = {}) {
     go.disabled = true;
     go.textContent = route.kind === 'clone' ? 'Cloning…' : 'Starting Claude…';
     try {
-      if (route.kind === 'space') await startAgent(route.spaceId, label, prompt, close);
-      else await startSpace({ label, prompt, ...(route.kind === 'folder' ? { cwd: route.cwd } : route.kind === 'init' ? { init: true } : { clone: route.repo }) }, close);
+      if (route.kind === 'space') await startAgent(route.spaceId, label, prompt, close, { plan: think });
+      else await startSpace({ label, prompt, ...(think ? { plan: true } : {}), ...(route.kind === 'folder' ? { cwd: route.cwd } : route.kind === 'init' ? { init: true } : { clone: route.repo }) }, close);
     } catch {
       go.disabled = false;
       go.textContent = 'Start Claude';
@@ -614,7 +614,7 @@ async function startSpace(body, started = () => {}) {
   }
 }
 
-function newSpaceSheet({ prompt = '' } = {}) {
+function newSpaceSheet({ prompt = '', plan = false } = {}) {
   closeSheet();
   const running = state.sessions.filter(s => s.running);
   const pick = defaultSession();
@@ -699,7 +699,7 @@ function newSpaceSheet({ prompt = '' } = {}) {
     go.disabled = true;
     go.textContent = mode === 'clone' && !repos?.find(r => r.full === chosen)?.local ? 'Cloning…' : 'Starting Claude…';
     try {
-      await startSpace({ session: $('#ns-session')?.value || pick, label: name.value, prompt: $('#ns-prompt').value, ...where }, closeSheet);
+      await startSpace({ session: $('#ns-session')?.value || pick, label: name.value, prompt: $('#ns-prompt').value, ...where, ...(plan ? { plan } : {}) }, closeSheet);
     } catch {
       go.disabled = false;
       go.textContent = 'Create and start Claude';
@@ -1352,7 +1352,7 @@ holdToTalk($('#home-mic'), (text, { think }) => routeSheet(text, { think }));
 // In a space: what you said starts a new agent there.
 holdToTalk($('#sp-mic'), (spoken, { think }) => {
   const heard = spokenIntent(spoken), t = think ?? heard.think;
-  startAgent(state.spaceId, t ? 'Brainstorm' : '', t ? brainstormPrompt(heard.text) : heard.text).catch(() => {});
+  startAgent(state.spaceId, t ? 'Brainstorm' : '', t ? brainstormPrompt(heard.text) : heard.text, undefined, { plan: t }).catch(() => {});
 });
 // In an agent: it goes in the composer after anything typed, and sends (or queues).
 holdToTalk($('#mic'), (spoken, { think }) => {

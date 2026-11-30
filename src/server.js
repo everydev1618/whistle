@@ -119,13 +119,13 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
 
       if (req.method === 'POST' && parts[1] === 'spaces' && parts.length === 2) {
         const body = await readJson(req);
-        const { session = '', label = '', prompt = '', init = false, clone = '' } = body;
+        const { session = '', label = '', prompt = '', init = false, clone = '', plan = false } = body;
         let { cwd = '' } = body;
         if (![session, label, cwd, prompt, clone].every(v => typeof v === 'string')) return fail(res, 400, 'bad_space', 'session, label, cwd, prompt and clone must be text.');
         if ((init || clone) && !folders) return fail(res, 400, 'bad_space', 'Making folders is off.');
         if (init) cwd = await folders.create(label);
         else if (clone) cwd = await folders.clone(clone);
-        const made = await hub.newSpace({ session, label, cwd, prompt });
+        const made = await hub.newSpace({ session, label, cwd, prompt, ...(plan === true ? { plan } : {}) });
         log(`${req.headers['tailscale-user-login'] || 'local'} new space ${made.spaceId} in ${cwd}`);
         return send(res, 201, made);
       }
@@ -142,9 +142,9 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
 
       if (req.method === 'POST' && parts[1] === 'spaces' && parts[2] && parts[3] === 'agents' && parts.length === 4) {
         const spaceId = decodeURIComponent(parts[2]);
-        const { label = '', prompt = '' } = await readJson(req);
+        const { label = '', prompt = '', plan = false } = await readJson(req);
         if (typeof label !== 'string' || typeof prompt !== 'string') return fail(res, 400, 'bad_agent', 'label and prompt must be text.');
-        const made = await hub.newAgent(spaceId, { label, prompt });
+        const made = await hub.newAgent(spaceId, { label, prompt, ...(plan === true ? { plan } : {}) });
         log(`${req.headers['tailscale-user-login'] || 'local'} → ${spaceId} new agent ${made.id} ${JSON.stringify(label || prompt.slice(0, 60))}`);
         return send(res, 201, made);
       }

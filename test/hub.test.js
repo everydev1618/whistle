@@ -307,6 +307,19 @@ test('herdr agent names stay lowercase once tab ids pass 9 (t9, tA, tB…)', asy
   assert.equal(rpc.calls.filter(c => c[1] === 'agent.start').at(-1)[2].name, 'pricing-tb');
 });
 
+test('a brainstorm starts Claude in plan mode, so it can only talk until you approve', async () => {
+  const state = { 'd.sock': [], spaces: { 'd.sock': [{ workspace_id: 'w1', label: 'proj', number: 1, tab_count: 0 }] } };
+  const rpc = fakeRpc(state);
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', pauseMs: 0 });
+  await hub.poll();
+  await hub.newAgent('default/w1', { label: 'Brainstorm', prompt: 'what if', plan: true });
+  assert.deepEqual(rpc.calls.filter(c => c[1] === 'agent.start').at(-1)[2].args, ['--permission-mode', 'plan']);
+  await hub.newSpace({ cwd: os.tmpdir(), prompt: 'what if', plan: true });
+  assert.deepEqual(rpc.calls.filter(c => c[1] === 'agent.start').at(-1)[2].args, ['--permission-mode', 'plan']);
+  await hub.newAgent('default/w1', { prompt: 'fix it' });
+  assert.equal(rpc.calls.filter(c => c[1] === 'agent.start').at(-1)[2].args, undefined, 'a task starts the usual way');
+});
+
 test('a new agent waits for the tab\'s shell, then for Claude to be ready, before the first prompt', async () => {
   const state = { 'd.sock': [], spaces: { 'd.sock': [{ workspace_id: 'w1', label: 'proj', number: 1, tab_count: 0 }] }, busy: 2, loading: 3 };
   const rpc = fakeRpc(state);

@@ -322,7 +322,8 @@ export class Hub extends EventEmitter {
 
   // Opens a tab in the space, in the folder its agents already work in, starts
   // Claude there and sends the first prompt. Returns the new agent's id.
-  async newAgent(spaceId, { label = '', prompt = '' } = {}) {
+  // plan: start Claude in plan mode (a brainstorm), so it can't change anything until you approve.
+  async newAgent(spaceId, { label = '', prompt = '', plan = false } = {}) {
     const space = this.#spaces.find(s => s.id === spaceId);
     if (!space) throw new HerdrError('not_found', `No space ${spaceId}`);
     const socket = this.#socketFor(space);
@@ -331,12 +332,12 @@ export class Hub extends EventEmitter {
     const cwd = panes.find(p => p.agent)?.cwd || panes[0]?.cwd;
     const made = await this.rpc(socket, 'tab.create', { workspace_id: space.workspaceId, ...(cwd ? { cwd } : {}), label: name });
     const pane = made.root_pane.pane_id;
-    return { id: `${space.session}/${pane}`, ...await this.#launch(socket, `${space.session}/${pane}`, agentName(name, made.tab.tab_id), pane, prompt) };
+    return { id: `${space.session}/${pane}`, ...await this.#launch(socket, `${space.session}/${pane}`, agentName(name, made.tab.tab_id), pane, prompt, plan) };
   }
 
   // Opens a new herdr workspace in a folder on this Mac and starts Claude in it.
   // Goes to the default session unless told otherwise. Returns the space and agent ids.
-  async newSpace({ session = '', label = '', cwd = '', prompt = '' } = {}) {
+  async newSpace({ session = '', label = '', cwd = '', prompt = '', plan = false } = {}) {
     const dir = cwd.trim().replace(/^~(?=$|\/)/, os.homedir());
     let isDir = false;
     try { isDir = !!dir && fs.statSync(dir).isDirectory(); } catch { /* missing */ }
@@ -348,7 +349,7 @@ export class Hub extends EventEmitter {
     const made = await this.rpc(s.socket, 'workspace.create', { label: name, cwd: dir, focus: false });
     const pane = made.root_pane.pane_id;
     const id = `${s.name}/${pane}`;
-    return { spaceId: `${s.name}/${made.workspace.workspace_id}`, id, ...await this.#launch(s.socket, id, agentName(name, made.tab.tab_id), pane, prompt) };
+    return { spaceId: `${s.name}/${made.workspace.workspace_id}`, id, ...await this.#launch(s.socket, id, agentName(name, made.tab.tab_id), pane, prompt, plan) };
   }
 
   // Closes the herdr workspace, which ends every pane in it.
@@ -362,10 +363,10 @@ export class Hub extends EventEmitter {
   // Starts Claude and sends the first prompt. If Claude stops on a question while
   // starting (e.g. "trust this folder?"), the prompt waits in the queue until it's
   // answered, and the result says { waiting: true } so the phone can show it.
-  async #launch(socket, id, name, pane, prompt) {
+  async #launch(socket, id, name, pane, prompt, plan = false) {
     const text = prompt.trim();
     try {
-      await this.#startClaude(socket, name, pane);
+      await this.#startClaude(socket, name, pane, plan);
     } catch (e) {
       if (e.code !== 'agent_not_ready' || (text && !this.queue)) throw e;
       await this.poll().catch(() => {});
@@ -382,10 +383,10 @@ export class Hub extends EventEmitter {
   // a second when it starts; if it hasn't after detectMs, the shell never ran it (say
   // a prompt from the shell ate the command), so say what's on the screen instead of
   // waiting out the full 30s.
-  async #startClaude(socket, name, pane) {
+  async #startClaude(socket, name, pane, plan = false) {
     const pause = () => new Promise(r => setTimeout(r, this.pauseMs));
     for (let i = 0; ; i++) {
-      try { await this.rpc(socket, 'agent.start', { name, kind: 'claude', pane_id: pane, timeout_ms: 60_000 }); break; } catch (e) {
+      try { await this.rpc(socket, 'agent.start', { name, kind: 'claude', pane_id: pane, timeout_ms: 60_000, ...(plan ? { args: ['--permission-mode', 'plan'] } : {}) }); break; } catch (e) {
         if (e.code !== 'agent_pane_busy' || i >= 50) throw e;
         await pause();
       }

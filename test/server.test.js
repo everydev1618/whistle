@@ -238,6 +238,16 @@ test('POST /api/spaces makes a new space', async () => {
   assert.equal((await post('/api/spaces', { cwd: '/nope' })).status, 400);
 });
 
+test('a new agent or space can start in plan mode', async () => {
+  const p = '/api/spaces/' + encodeURIComponent('default/w1') + '/agents';
+  await post(p, { label: 'Brainstorm', prompt: 'what if', plan: true });
+  assert.deepEqual(hub.sent.at(-1), ['new', 'default/w1', { label: 'Brainstorm', prompt: 'what if', plan: true }]);
+  await post(p, { prompt: 'go', plan: 'yes' });
+  assert.deepEqual(hub.sent.at(-1), ['new', 'default/w1', { label: '', prompt: 'go' }], 'only true counts');
+  await post('/api/spaces', { session: 'default', cwd: '/code/x', prompt: 'what if', plan: true });
+  assert.deepEqual(hub.sent.at(-1), ['space', { session: 'default', label: '', cwd: '/code/x', prompt: 'what if', plan: true }]);
+});
+
 test('GET /api/folders and /api/repos list where a new space can live', async () => {
   assert.deepEqual((await (await fetch(base + '/api/folders')).json()).folders.map(f => f.name), ['whistle']);
   assert.deepEqual((await (await fetch(base + '/api/repos')).json()).repos.map(r => r.full), ['me/hop']);

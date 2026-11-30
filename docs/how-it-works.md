@@ -110,7 +110,9 @@ sends with a guess). The screen stays awake meanwhile, since a locked phone stop
 **Do it or think it through.** How long you press only decides hands-free or not; whether Claude
 should act or just talk is separate. Think it through sends what you said with a note asking Claude
 to think it through with you and change nothing until you say go; in a space the new tab is named
-Brainstorm. When you didn't pick (hold-to-talk, or a second tap), `spokenIntent` in `voice.js`
+Brainstorm. A brainstorm that starts a new agent also starts Claude in plan mode (`--permission-mode
+plan`, passed through herdr's `agent.start`), so it really can't change anything until you approve its
+plan from the phone. Sent to an agent that's already running, it's only the note. When you didn't pick (hold-to-talk, or a second tap), `spokenIntent` in `voice.js`
 guesses from the words: "brainstorm" said first (and dropped), or an opener like "what if", "let's
 think about", "what do you think". On the home screen Haiku also returns `think` with the route,
 and the card shows a Do it / Think it through switch, preset to your pick or the guess, that you can
