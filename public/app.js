@@ -171,14 +171,28 @@ async function act(id, chip) {
     state.sent.delete(id);
     if (state.pending?.id === id) state.pending = null;
     render();
-    toast(e.code === 'agent_blocked' ? 'It is waiting on a question. Answer it first.' : `Not sent: ${e.message}`);
+    toast(notSent(e));
   }
 }
 
-// Your message shows in the conversation the moment you send it.
+function notSent(e) {
+  if (e.code === 'agent_blocked') return 'It is waiting on a question. Answer it first.';
+  if (e.code === 'menu_open') return e.message;
+  return `Not sent: ${e.message}`;
+}
+
+// Your message shows in the conversation the moment you send it. If it still isn't
+// in the transcript after 20s and Claude never started working, it was lost on the
+// way (say into a menu Whistle couldn't see), so say so rather than just dropping it.
 function showPending(id, text) {
   state.pending = { id, text, at: Date.now() };
-  setTimeout(() => { if (state.pending?.text === text && Date.now() - state.pending.at >= 20_000) { state.pending = null; render(); } }, 20_000);
+  setTimeout(() => {
+    if (state.pending?.text !== text || Date.now() - state.pending.at < 20_000) return;
+    state.pending = null;
+    const seen = state.openId === id && state.detail?.transcript?.turns?.some(x => x.prompt?.trim() === text.trim());
+    if (state.openId === id && !seen && state.agents.get(id)?.status !== 'working') toast("That message never reached Claude. Check its tab in herdr.");
+    render();
+  }, 20_000);
 }
 
 function stop(id) {
@@ -1117,7 +1131,7 @@ $('#composer').addEventListener('submit', async e => {
     draft.value = before;
     grow(draft);
     renderAttached();
-    toast(err.code === 'agent_blocked' ? 'It is waiting on a question. Answer it first.' : `Not sent: ${err.message}`);
+    toast(notSent(err));
   }
 });
 

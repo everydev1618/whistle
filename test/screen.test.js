@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parseQuestionScreen } from '../src/screen.js';
+import { parseQuestionScreen, menuOnScreen } from '../src/screen.js';
 
 const real = fs.readFileSync(new URL('./fixtures/question-screen.txt', import.meta.url), 'utf8');
 
@@ -72,4 +72,19 @@ test('after the last question, the review screen asks to submit the answers', ()
   assert.equal(q.header, 'Submit your answers?');
   assert.equal(q.question, 'Which color? → Red · Which fruit? → Apple');
   assert.deepEqual(q.options.map(o => [o.label, o.keys]), [['Submit answers', ['1']], ['Cancel', ['2']]]);
+});
+
+const toggle = fs.readFileSync(new URL('./fixtures/toggle-menu-screen.txt', import.meta.url), 'utf8');
+
+test('sees a menu on screen by its footer, even one Whistle cannot read options from', () => {
+  assert.equal(menuOnScreen(toggle), true);
+  assert.equal(menuOnScreen(real), true);
+  assert.equal(menuOnScreen(trust), true);
+});
+
+test('an idle or working Claude prompt is not a menu, even with menu words higher up the screen', () => {
+  const idle = 'Press Esc to cancel, it said.\n\n❯ \n─────\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt     ✔ Update installed · Restart to update\n';
+  assert.equal(menuOnScreen(idle), false);
+  assert.equal(menuOnScreen('❯ go ahead\n─────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\n                new task? /clear to save 109.1k tokens'), false);
+  assert.equal(menuOnScreen(''), false);
 });

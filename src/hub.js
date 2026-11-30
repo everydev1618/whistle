@@ -3,7 +3,8 @@
 //
 // Each poll lists agents on every session, then enriches each one from its
 // Claude transcript (re-parsed only when the file changes) and, when blocked,
-// from the question on its screen.
+// from the question on its screen. A finished agent's screen is also checked for a
+// menu herdr didn't flag (say /auto-mode-setup), which makes it blocked too.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { EventEmitter } from 'node:events';
 import { rpc as defaultRpc, listAllAgents, HerdrError } from './herdr.js';
 import { findTranscript, readEntries } from './claude.js';
 import { parseTranscript } from './transcript.js';
-import { parseQuestionScreen } from './screen.js';
+import { parseQuestionScreen, menuOnScreen } from './screen.js';
 import { suggest, mergeSuggestions } from './suggest.js';
 import { DEFAULT_VOCAB } from './vocab.js';
 import { diffAgents } from './state.js';
@@ -56,6 +57,8 @@ export class Hub extends EventEmitter {
   #extra = new Map();   // id -> summary fields
   #tx = new Map();      // id -> { path, mtimeMs, transcript }
   #questions = new Map(); // id -> question parsed off the screen
+  #menus = new Set();     // ids herdr calls done/idle that have a menu open
+  #screenAt = new Map();  // id -> when a finished agent's screen was last checked
   #sessions = [];
   #spaces = [];
   #polling = null;
@@ -82,7 +85,12 @@ export class Hub extends EventEmitter {
     this.intervalMs = intervalMs;
   }
 
-  #merged(id) { return { ...this.#raw.get(id), ...(this.#extra.get(id) || EMPTY), queue: this.queue?.list(id) ?? [] }; }
+  // The agent as the phone sees it: blocked while a menu is open, whatever herdr says.
+  #view(id) {
+    const a = this.#raw.get(id);
+    return a && this.#menus.has(id) ? { ...a, status: 'blocked' } : a;
+  }
+  #merged(id) { return { ...this.#view(id), ...(this.#extra.get(id) || EMPTY), queue: this.queue?.list(id) ?? [] }; }
   agents() { return [...this.#raw.keys()].map(id => this.#merged(id)); }
   sessions() { return this.#sessions; }
   spaces() { return this.#spaces; }
@@ -103,7 +111,7 @@ export class Hub extends EventEmitter {
       this.emit('change', { type: 'spaces', spaces });
     }
     const moved = new Set(events.filter(e => e.agent).map(e => e.agent.id));
-    for (const e of events) if (e.type === 'removed') { this.#extra.delete(e.id); this.#tx.delete(e.id); this.#questions.delete(e.id); }
+    for (const e of events) if (e.type === 'removed') { this.#extra.delete(e.id); this.#tx.delete(e.id); this.#questions.delete(e.id); this.#menus.delete(e.id); this.#screenAt.delete(e.id); }
 
     const enriched = await Promise.all(agents.map(a => this.#enrich(a, moved.has(a.id)).catch(() => false)));
     for (const e of events) this.emit('change', e.agent ? { ...e, agent: this.#merged(e.agent.id) } : e);
@@ -140,6 +148,7 @@ export class Hub extends EventEmitter {
       const h = this.#handoff.get(a.id);
       if (a.status === 'working') { if (h) h.sawWorking = true; continue; }
       if (a.status !== 'done' && a.status !== 'idle') continue;
+      if (this.#menus.has(a.id)) continue; // typing would land in the menu
       const next = this.queue.list(a.id)[0];
       if (!next) { this.#handoff.delete(a.id); continue; }
       if (h && !h.sawWorking && now - h.sentAt < HANDOFF_MS) continue;
@@ -188,17 +197,35 @@ export class Hub extends EventEmitter {
       if (mtimeMs !== tx.mtimeMs) { tx.transcript = parseTranscript(readEntries(tx.path)); tx.mtimeMs = mtimeMs; }
     }
     let question = null;
+    const hadMenu = this.#menus.has(agent.id);
     if (agent.status === 'blocked') {
-      const r = await this.rpc(socket, 'agent.read', { target: agent.paneId, source: 'visible' });
-      question = parseQuestionScreen(r.read?.text ?? r.text ?? '');
+      this.#menus.delete(agent.id);
+      question = parseQuestionScreen(await this.#screen(socket, agent));
+    } else if (!FINISHED.has(agent.status)) {
+      this.#menus.delete(agent.id);
+    } else if (statusMoved || hadMenu || Date.now() - (this.#screenAt.get(agent.id) ?? 0) >= this.recheckMs) {
+      // Reading every idle screen each poll is too many calls, so only when the turn
+      // just ended, every recheck, and each poll while a menu is open (to see it close).
+      this.#screenAt.set(agent.id, Date.now());
+      const text = await this.#screen(socket, agent);
+      if (menuOnScreen(text)) { this.#menus.add(agent.id); question = parseQuestionScreen(text); }
+      else this.#menus.delete(agent.id);
+    } else {
+      question = this.#questions.get(agent.id) ?? null;
     }
     this.#questions.set(agent.id, question);
-    return this.#summarize(agent.id);
+    const changed = this.#summarize(agent.id);
+    return changed || hadMenu !== this.#menus.has(agent.id);
+  }
+
+  async #screen(socket, agent) {
+    const r = await this.rpc(socket, 'agent.read', { target: agent.paneId, source: 'visible' });
+    return r.read?.text ?? r.text ?? '';
   }
 
   // Recomputes the summary fields from what is cached; true when they changed.
   #summarize(id) {
-    const agent = this.#raw.get(id);
+    const agent = this.#view(id);
     if (!agent) return false;
     const tx = this.#tx.get(id);
     const question = this.#questions.get(id) ?? null;
@@ -271,8 +298,22 @@ export class Hub extends EventEmitter {
     return { agent: this.#merged(id), sessionId: found?.sessionId ?? null, transcript };
   }
 
+  // A finished agent can still have a menu open that herdr didn't flag. Text typed
+  // into it is lost, so look first and refuse, showing the agent as waiting on you.
   async prompt(id, text) {
     const { agent, socket } = this.#target(id);
+    if (FINISHED.has(agent.status)) {
+      let screen = '';
+      try { screen = await this.#screen(socket, agent); } catch { /* can't look; send anyway */ }
+      if (menuOnScreen(screen)) {
+        this.#menus.add(id);
+        this.#screenAt.set(id, Date.now());
+        this.#questions.set(id, parseQuestionScreen(screen));
+        this.#summarize(id);
+        this.emit('change', { type: 'changed', agent: this.#merged(id), from: agent.status });
+        throw new HerdrError('menu_open', "Claude has a menu open in that tab, so this wasn't sent. Answer or dismiss it first.");
+      }
+    }
     await this.rpc(socket, 'agent.prompt', { target: agent.paneId, text });
     this.#nudge();
   }

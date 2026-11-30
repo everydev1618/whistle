@@ -79,3 +79,8 @@ test('merge keeps rule buttons first, drops duplicates, caps the count', () => {
   ]);
   assert.equal(mergeSuggestions([], model)[0].primary, true);
 });
+
+test('no buttons while blocked on something Whistle cannot read: typing would be lost, only Dismiss helps', () => {
+  const transcript = { turns: [{ prompt: 'fix it', answer: 'Fixed. Want me to deploy it?', steps: [], files: {} }] };
+  assert.deepEqual(suggest({ status: 'blocked', question: null, transcript, cwd: '/x' }), []);
+});

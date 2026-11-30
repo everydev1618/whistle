@@ -1,0 +1,20 @@
+  One gap: a | inside backticks in a cell (like `a|b`) will still split the cell in two. Claude rarely writes that, so I left it.
+
+✻ Sautéed for 2m 8s · done 8:45 PM
+
+❯ /auto-mode-setup
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Teach auto mode about your environment?
+
+  Claude Code reads this project, your recent Claude sessions, and optionally your shell history and other repositories. Claude analyzes this
+  data and customizes auto mode to make better decisions.
+
+    How you use Claude here     Mixed
+  ❯ Also scan shell history     off
+    Also scan your other repos  off
+
+    Continue
+
+  ↑/↓ to navigate · Space to toggle · Esc to cancel
+

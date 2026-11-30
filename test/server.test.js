@@ -13,6 +13,7 @@ class FakeHub extends EventEmitter {
   }
   async prompt(id, text) {
     if (text === 'blocked') throw new HerdrError('agent_blocked', 'agent is waiting on a question');
+    if (text === 'menu') throw new HerdrError('menu_open', 'Claude has a menu open in that tab');
     this.sent.push(['prompt', id, text]);
   }
   async keys(id, keys) { this.sent.push(['keys', id, keys]); }
@@ -84,6 +85,9 @@ test('POST prompt rejects empty text and maps a blocked agent to 409', async () 
   const r = await post('/api/agents/' + encodeURIComponent('default/w1:p1') + '/prompt', { text: 'blocked' });
   assert.equal(r.status, 409);
   assert.equal((await r.json()).error.code, 'agent_blocked');
+  const m = await post('/api/agents/' + encodeURIComponent('default/w1:p1') + '/prompt', { text: 'menu' });
+  assert.equal(m.status, 409);
+  assert.equal((await m.json()).error.code, 'menu_open');
 });
 
 test('POST keys sends key presses', async () => {

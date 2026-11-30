@@ -60,7 +60,9 @@ test('prompt and keys go to the socket of the agent\'s own session, targeting it
   await hub.poll();
   await hub.prompt('work/w2:p3', 'push it');
   await hub.keys('work/w2:p3', ['esc']);
-  assert.deepEqual(rpc.calls.filter(c => c[1].startsWith('agent.') && c[1] !== 'agent.list'), [
+  const sent = rpc.calls.findIndex(c => c[1] === 'agent.prompt');
+  assert.deepEqual(rpc.calls.slice(sent - 1).filter(c => c[1].startsWith('agent.') && c[1] !== 'agent.list'), [
+    ['w.sock', 'agent.read', { target: 'w2:p3', source: 'visible' }],
     ['w.sock', 'agent.prompt', { target: 'w2:p3', text: 'push it' }],
     ['w.sock', 'agent.send_keys', { target: 'w2:p3', keys: ['esc'] }],
   ]);
@@ -454,4 +456,79 @@ test('after a prompt or keys, the running hub polls right away instead of waitin
     await new Promise(r => setTimeout(r, 120));
     assert.ok(lists() > afterPrompt, 'polled after the keys');
   } finally { hub.stop(); }
+});
+
+const MENU = '  Teach auto mode about your environment?\n\n  ❯ Also scan shell history     off\n    Continue\n\n  ↑/↓ to navigate · Space to toggle · Esc to cancel\n';
+const IDLE = '❯ \n─────\n  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt\n';
+
+test('a finished agent with a menu open is waiting on you, and finished again once it closes', async () => {
+  const state = { 'd.sock': [raw('w1:p1', 'done')] };
+  const rpc = fakeRpc(state);
+  rpc.screen = MENU;
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', recheckMs: 0 });
+  await hub.poll();
+  assert.equal(hub.agents()[0].status, 'blocked');
+  assert.equal(hub.agents()[0].question, null); // can't read its options; the phone says to answer it in herdr
+  rpc.screen = IDLE;
+  const events = [];
+  hub.on('change', e => events.push(e));
+  await hub.poll();
+  assert.equal(hub.agents()[0].status, 'done');
+  assert.equal(events.at(-1).agent.status, 'done');
+});
+
+test('a menu that opens after the turn ended is noticed on the next recheck', async () => {
+  const state = { 'd.sock': [raw('w1:p1', 'done')] };
+  const rpc = fakeRpc(state);
+  rpc.screen = IDLE;
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', recheckMs: 0 });
+  await hub.poll();
+  assert.equal(hub.agents()[0].status, 'done');
+  rpc.screen = MENU;
+  await hub.poll();
+  assert.equal(hub.agents()[0].status, 'blocked');
+});
+
+test('idle screens are not read on every poll, only when the status moves or on the recheck', async () => {
+  const state = { 'd.sock': [raw('w1:p1', 'done')] };
+  const rpc = fakeRpc(state);
+  rpc.screen = IDLE;
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', recheckMs: 60_000 });
+  await hub.poll();
+  const reads = () => rpc.calls.filter(c => c[1] === 'agent.read').length;
+  const before = reads();
+  await hub.poll();
+  await hub.poll();
+  assert.equal(reads(), before);
+});
+
+test('a prompt is never typed into a menu: it fails, says why, and the agent shows as waiting on you', async () => {
+  const state = { 'd.sock': [raw('w1:p1', 'done')] };
+  const rpc = fakeRpc(state);
+  rpc.screen = IDLE;
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', recheckMs: 60_000 });
+  await hub.poll();
+  rpc.screen = MENU;
+  const events = [];
+  hub.on('change', e => events.push(e));
+  await assert.rejects(hub.prompt('default/w1:p1', 'push it'), e => e.code === 'menu_open' && /menu/i.test(e.message));
+  assert.equal(rpc.calls.filter(c => c[1] === 'agent.prompt').length, 0);
+  assert.equal(hub.agents()[0].status, 'blocked');
+  assert.equal(events.at(-1).agent.status, 'blocked');
+});
+
+test('a queued message waits while a menu is open instead of being typed into it', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whistle-q-'));
+  const queue = new Queue(path.join(dir, 'q.json'));
+  const state = { 'd.sock': [raw('w1:p1', 'working')] };
+  const rpc = fakeRpc(state);
+  rpc.screen = IDLE;
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', queue, recheckMs: 0 });
+  await hub.poll();
+  hub.enqueue('default/w1:p1', 'push it');
+  rpc.screen = MENU;
+  state['d.sock'] = [raw('w1:p1', 'done')];
+  await hub.poll();
+  assert.equal(rpc.calls.filter(c => c[1] === 'agent.prompt').length, 0);
+  assert.equal(queue.list('default/w1:p1').length, 1);
 });

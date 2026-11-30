@@ -53,6 +53,18 @@ function headerOf(line) {
   return (tabs.find(t => t.mark === '☐') ?? tabs[0]).name;
 }
 
+// Any Claude Code menu (questions, the trust prompt, setup screens like
+// /auto-mode-setup) ends the screen with a key-hint footer. The normal prompt ends
+// with its mode line instead ("⏵⏵ auto mode on … esc to interrupt", lowercase).
+// herdr doesn't always flag a menu as blocked, and text typed while one is open
+// is lost, so Whistle looks for the footer itself.
+const MENU_FOOTER = /Esc to (?:cancel|go back|exit)|Enter to (?:select|confirm)|↑\/↓ to navigate/;
+
+export function menuOnScreen(text) {
+  const last = (text || '').split('\n').findLast(l => l.trim());
+  return !!last && MENU_FOOTER.test(last);
+}
+
 export function parseQuestionScreen(text) {
   const lines = (text || '').split('\n');
   const footer = lines.findLastIndex(l => FOOTER.test(l));
