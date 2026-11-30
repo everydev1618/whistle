@@ -165,7 +165,7 @@ async function act(id, chip) {
   navigator.vibrate?.(8);
   state.sent.add(id);
   if (chip.text) showPending(id, chip.text);
-  toast(`Sent to ${a?.project || 'agent'}: ${chip.label || chip.text}`);
+  if (!chip.quiet) toast(`Sent to ${a?.project || 'agent'}: ${chip.label || chip.text}`);
   render();
   try {
     if (chip.keys) await api(`/api/agents/${encodeURIComponent(id)}/keys`, { keys: chip.keys });
@@ -852,7 +852,13 @@ function renderSession() {
     if (t?.turns?.some(x => x.prompt?.trim() === p.text.trim())) state.pending = null;
     else html += `<section class="turn"><div class="you pending">${esc(p.text)}</div></section>`;
   }
-  if (a.question) {
+  if (a.question?.screen) {
+    // A menu Whistle can't turn into options: show it as it is and drive it with its keys.
+    const rows = a.question.screen.map(l => `<div${/^\s*❯/.test(l) ? ' class="cur"' : ''}>${esc(l) || ' '}</div>`).join('');
+    html += `<div class="ask"><div class="ctx">Waiting on you</div><div class="qq">${esc(a.question.header)}</div><div class="scr">${rows}</div>
+      <div class="navkeys">${a.question.options.map(o => `<button data-keys="${esc(JSON.stringify(o.keys))}" data-quiet><b>${esc(o.label)}</b></button>`).join('')}</div></div>`;
+  }
+  else if (a.question) {
     html += `<div class="ask"><div class="ctx">Waiting on you · ${esc(a.question.header)}</div><div class="qq">${esc(a.question.question)}</div>
       ${a.question.options.map(o => `<button data-keys="${esc(JSON.stringify(o.keys ?? [String(o.n)]))}"><b>${esc(o.label)}</b>${o.description ? `<span>${esc(o.description)}</span>` : ''}</button>`).join('')}</div>`;
   }
@@ -1023,7 +1029,7 @@ document.addEventListener('click', e => {
   else if (el.dataset.stop) stop(el.dataset.stop);
   else if (el.dataset.clear) clearSession(el.dataset.clear);
   else if (el.dataset.esc) act(el.dataset.esc, { keys: ['esc'], label: 'Esc' });
-  else if (el.dataset.keys) act(state.openId, { keys: JSON.parse(el.dataset.keys), label: el.querySelector('b')?.textContent });
+  else if (el.dataset.keys) act(state.openId, { keys: JSON.parse(el.dataset.keys), label: el.querySelector('b')?.textContent, quiet: 'quiet' in el.dataset });
   else if (el.dataset.strip !== undefined) {
     const ol = el.nextElementSibling;
     ol.hidden = !ol.hidden;

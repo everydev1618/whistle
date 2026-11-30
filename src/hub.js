@@ -12,7 +12,9 @@ import { EventEmitter } from 'node:events';
 import { rpc as defaultRpc, listAllAgents, HerdrError } from './herdr.js';
 import { findTranscript, readEntries } from './claude.js';
 import { parseTranscript } from './transcript.js';
-import { parseQuestionScreen, menuOnScreen } from './screen.js';
+import { parseQuestionScreen, menuOnScreen, menuScreen } from './screen.js';
+
+const readQuestion = text => parseQuestionScreen(text) ?? menuScreen(text);
 import { suggest, mergeSuggestions } from './suggest.js';
 import { DEFAULT_VOCAB } from './vocab.js';
 import { diffAgents } from './state.js';
@@ -200,7 +202,7 @@ export class Hub extends EventEmitter {
     const hadMenu = this.#menus.has(agent.id);
     if (agent.status === 'blocked') {
       this.#menus.delete(agent.id);
-      question = parseQuestionScreen(await this.#screen(socket, agent));
+      question = readQuestion(await this.#screen(socket, agent));
     } else if (!FINISHED.has(agent.status)) {
       this.#menus.delete(agent.id);
     } else if (statusMoved || hadMenu || Date.now() - (this.#screenAt.get(agent.id) ?? 0) >= this.recheckMs) {
@@ -208,7 +210,7 @@ export class Hub extends EventEmitter {
       // just ended, every recheck, and each poll while a menu is open (to see it close).
       this.#screenAt.set(agent.id, Date.now());
       const text = await this.#screen(socket, agent);
-      if (menuOnScreen(text)) { this.#menus.add(agent.id); question = parseQuestionScreen(text); }
+      if (menuOnScreen(text)) { this.#menus.add(agent.id); question = readQuestion(text); }
       else this.#menus.delete(agent.id);
     } else {
       question = this.#questions.get(agent.id) ?? null;
@@ -308,7 +310,7 @@ export class Hub extends EventEmitter {
       if (menuOnScreen(screen)) {
         this.#menus.add(id);
         this.#screenAt.set(id, Date.now());
-        this.#questions.set(id, parseQuestionScreen(screen));
+        this.#questions.set(id, readQuestion(screen));
         this.#summarize(id);
         this.emit('change', { type: 'changed', agent: this.#merged(id), from: agent.status });
         throw new HerdrError('menu_open', "Claude has a menu open in that tab, so this wasn't sent. Answer or dismiss it first.");

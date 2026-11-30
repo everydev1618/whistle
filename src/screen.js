@@ -132,3 +132,32 @@ function arrowMenu(lines, footer) {
   }
   return { header: (text[0] || 'Choose').replace(/:$/, ''), question: text.slice(1).join(' '), arrows: true, options };
 }
+
+// Any other menu (toggles, setup screens): what it shows, from the rule above it to
+// the footer, and a button for each key the footer names, plus Enter, which every
+// menu takes. Lets the phone drive a menu it can't turn into option buttons.
+const NAV_KEYS = [
+  [/↑|↓/, [['↑', 'up'], ['↓', 'down']]],
+  [/←|→/, [['←', 'left'], ['→', 'right']]],
+  [/\bSpace\b/, [['Space', 'space']]],
+  [/\bTab\b/, [['Tab', 'tab']]],
+];
+const MAX_MENU_LINES = 20;
+
+export function menuScreen(text) {
+  const lines = (text || '').split('\n').map(l => l.trimEnd());
+  const footer = lines.findLastIndex(l => l.trim());
+  if (footer < 0 || !MENU_FOOTER.test(lines[footer])) return null;
+  let top = footer - 1;
+  while (top >= 0 && !/^\s*─+\s*$/.test(lines[top])) top--;
+  const body = lines.slice(top + 1, footer);
+  while (body.length && !body[0].trim()) body.shift();
+  while (body.length && !body.at(-1).trim()) body.pop();
+  if (!body.length) return null;
+  const indent = Math.min(...body.filter(l => l.trim()).map(l => l.match(/^ */)[0].length));
+  const [header, ...rest] = body.map(l => l.slice(indent));
+  while (rest.length && !rest[0].trim()) rest.shift();
+  const keys = NAV_KEYS.filter(([re]) => re.test(lines[footer])).flatMap(([, ks]) => ks);
+  const options = [...keys, ['Enter', 'enter']].map(([label, key], i) => ({ n: i + 1, label, description: '', keys: [key] }));
+  return { header: header.trim(), question: '', screen: rest.slice(-MAX_MENU_LINES), options, arrows: true };
+}

@@ -468,7 +468,11 @@ test('a finished agent with a menu open is waiting on you, and finished again on
   const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', recheckMs: 0 });
   await hub.poll();
   assert.equal(hub.agents()[0].status, 'blocked');
-  assert.equal(hub.agents()[0].question, null); // can't read its options; the phone says to answer it in herdr
+  // Its options can't be read as buttons, so the phone gets the menu as shown and its keys.
+  const q = hub.agents()[0].question;
+  assert.equal(q.header, 'Teach auto mode about your environment?');
+  assert.ok(q.screen.includes('❯ Also scan shell history     off'));
+  assert.deepEqual(q.options.map(o => o.label), ['↑', '↓', 'Space', 'Enter']);
   rpc.screen = IDLE;
   const events = [];
   hub.on('change', e => events.push(e));

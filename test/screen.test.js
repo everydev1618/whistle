@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parseQuestionScreen, menuOnScreen } from '../src/screen.js';
+import { parseQuestionScreen, menuOnScreen, menuScreen } from '../src/screen.js';
 
 const real = fs.readFileSync(new URL('./fixtures/question-screen.txt', import.meta.url), 'utf8');
 
@@ -87,4 +87,26 @@ test('an idle or working Claude prompt is not a menu, even with menu words highe
   assert.equal(menuOnScreen(idle), false);
   assert.equal(menuOnScreen('❯ go ahead\n─────\n  ⏵⏵ bypass permissions on (shift+tab to cycle)\n                new task? /clear to save 109.1k tokens'), false);
   assert.equal(menuOnScreen(''), false);
+});
+
+test('a menu Whistle cannot read options from comes back as shown, with buttons for its keys', () => {
+  const m = menuScreen(toggle);
+  assert.equal(m.header, 'Teach auto mode about your environment?');
+  assert.deepEqual(m.screen, [
+    'Claude Code reads this project, your recent Claude sessions, and optionally your shell history and other repositories. Claude analyzes this',
+    'data and customizes auto mode to make better decisions.',
+    '',
+    '  How you use Claude here     Mixed',
+    '❯ Also scan shell history     off',
+    '  Also scan your other repos  off',
+    '',
+    '  Continue',
+  ]);
+  assert.deepEqual(m.options.map(o => [o.label, o.keys]), [['↑', ['up']], ['↓', ['down']], ['Space', ['space']], ['Enter', ['enter']]]);
+  assert.equal(m.arrows, true);
+});
+
+test('key buttons follow the footer, and Enter is always there', () => {
+  assert.deepEqual(menuScreen('Pick one\n\n❯ a\n  b\n\nEnter to select · Tab to switch · Esc to cancel').options.map(o => o.label), ['Tab', 'Enter']);
+  assert.equal(menuScreen('nothing here'), null);
 });
