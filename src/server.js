@@ -9,7 +9,7 @@ import { HerdrError } from './herdr.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const STATUS_FOR = { voice_off: 503, route_off: 503, agent_blocked: 409, menu_open: 409, agent_not_ready: 409, agent_not_found: 404, not_found: 404, unreachable: 503, timeout: 504 };
+const STATUS_FOR = { push_off: 503, voice_off: 503, route_off: 503, agent_blocked: 409, menu_open: 409, agent_not_ready: 409, agent_not_found: 404, not_found: 404, unreachable: 503, timeout: 504 };
 
 const send = (res, code, body) => {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -57,7 +57,7 @@ async function readJson(req) {
   try { return JSON.parse(body.toString() || '{}'); } catch { throw new HerdrError('bad_json', 'body is not JSON'); }
 }
 
-export function createServer({ hub, folders = null, allowedUsers = [], prefs = null, marks = null, uploads = null, transcriber = null, router = null, version = appVersion(), log = console.log }) {
+export function createServer({ hub, folders = null, allowedUsers = [], prefs = null, marks = null, uploads = null, transcriber = null, router = null, notifier = null, version = appVersion(), log = console.log }) {
   return http.createServer(async (req, res) => {
     if (allowedUsers.length && !allowedUsers.includes(req.headers['tailscale-user-login'])) {
       return fail(res, 403, 'forbidden', 'This tailnet user is not allowed.');
@@ -76,6 +76,23 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
         const user = req.headers['tailscale-user-login'] || '';
         if (req.method === 'GET') return send(res, 200, prefs.get(user));
         if (req.method === 'PUT') return send(res, 200, prefs.set(user, await readJson(req)));
+      }
+
+      if (parts[1] === 'push') {
+        if (!notifier) return fail(res, 503, 'push_off', 'Notifications are off on this Mac.');
+        const user = req.headers['tailscale-user-login'] || '';
+        if (req.method === 'GET' && parts.length === 2) return send(res, 200, { key: notifier.publicKey, subscribed: notifier.count(user) > 0 });
+        if (req.method === 'POST' && parts.length === 3) {
+          const body = await readJson(req);
+          if (parts[2] === 'subscribe') {
+            try { notifier.subscribe(user, body); } catch (e) { return fail(res, 400, 'bad_subscription', e.message); }
+            log(`${user || 'local'} turned notifications on`);
+            return send(res, 201, { ok: true });
+          }
+          if (parts[2] === 'unsubscribe') { notifier.unsubscribe(String(body.endpoint || '')); return send(res, 200, { ok: true }); }
+          if (parts[2] === 'presence') { notifier.presence(user, body.visible === true); return send(res, 200, { ok: true }); }
+          if (parts[2] === 'test') return send(res, 200, { sent: await notifier.test(user) });
+        }
       }
 
       if (req.method === 'POST' && parts[1] === 'uploads' && parts.length === 2 && uploads) {

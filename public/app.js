@@ -1,6 +1,7 @@
 import { mdBlocks } from './md.js';
 import { groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces } from './herd.js';
 import { withImages } from './attach.js';
+import { browserSupport, currentSubscription, enable as enablePush, disable as disablePush, worker as pushWorker } from './push.js';
 import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, AUTO_GO_MS, CANCEL_PX } from './voice.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -966,6 +967,56 @@ function toast(msg, action, ms) {
   toastT = setTimeout(() => { t.hidden = true; }, ms ?? (action ? 5000 : 2600));
 }
 
+// ---------- notifications ----------
+// The bell turns push on for this phone. While the app is on screen it tells the Mac,
+// which then holds pushes for you (they'd only repeat what you're looking at).
+const push = { support: browserSupport(), key: null, on: false };
+function renderBell() {
+  const b = $('#bell');
+  b.hidden = push.support === 'unsupported' || (push.support === 'ok' && !push.key);
+  b.setAttribute('aria-pressed', String(push.on));
+  b.setAttribute('aria-label', push.on ? 'Notifications on' : 'Turn on notifications');
+}
+async function loadPush() {
+  if (push.support !== 'ok') return renderBell();
+  try {
+    const { key, subscribed } = await api('/api/push');
+    push.key = key;
+    if (Notification.permission === 'granted') pushWorker().catch(() => {});
+    const sub = await currentSubscription().catch(() => null);
+    // The Mac forgot this phone (say the push service once refused it): sign it up again.
+    if (sub && !subscribed) await api('/api/push/subscribe', sub.toJSON()).catch(() => {});
+    push.on = !!sub;
+    sayVisible(!document.hidden);
+  } catch { push.key = null; }
+  renderBell();
+}
+// Only a phone with notifications on counts, so a Whistle tab left open on the Mac
+// doesn't hold back pushes to the phone.
+function sayVisible(visible) {
+  if (!push.on) return;
+  fetch('/api/push/presence', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ visible }), keepalive: true }).catch(() => {});
+}
+async function togglePush() {
+  if (push.support === 'install') return toast('Add Whistle to your Home Screen to get notifications: Share → Add to Home Screen.', null, 5000);
+  if (push.on) {
+    return confirmSheet({ title: 'Turn notifications off?', body: "This phone stops hearing when an agent asks you something or finishes.", label: 'Turn off', run: async () => {
+      await disablePush(api).catch(() => {});
+      push.on = false; renderBell(); toast('Notifications off');
+    } });
+  }
+  try {
+    await enablePush(api, push.key);
+    push.on = true; renderBell(); sayVisible(true);
+    toast("Notifications on. You'll hear when an agent asks you something or finishes.", null, 4000);
+  } catch (e) {
+    toast(e.code === 'denied' ? 'Notifications are blocked. Turn them on in Settings → Notifications → Whistle.' : `Couldn't turn notifications on: ${e.message}`, null, 5000);
+  }
+}
+// A tapped notification opens its agent, even when the app was already open.
+navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.open === 'string') location.hash = e.data.open; });
+setInterval(() => { if (!document.hidden) sayVisible(true); }, 30_000);
+
 // ---------- events ----------
 // Long-press a reply button to put its text in the composer instead of sending it.
 // Long-press a space for its menu.
@@ -1042,6 +1093,7 @@ $('#back').onclick = () => { location.hash = spaceHash(state.agents.get(state.op
 $('#sp-back').onclick = () => { location.hash = ''; };
 $('#sp-new').onclick = () => newAgentSheet(state.spaceId);
 $('#new-space').onclick = newSpaceSheet;
+$('#bell').onclick = () => togglePush();
 $('#hidden-t').onclick = () => { state.showHidden = !state.showHidden; renderHerd(); };
 window.addEventListener('hashchange', route);
 
@@ -1283,10 +1335,12 @@ connect();
 route();
 loadPrefs();
 loadMarks();
+loadPush();
 pullToRefresh($('#herd-scroll'));
 pullToRefresh($('#sp-scroll'));
 pullToRefresh($('#s-scroll'));
 document.addEventListener('visibilitychange', () => {
+  sayVisible(!document.hidden);
   if (document.hidden) return;
   if (updatePending && safeToReload()) return location.reload();
   if (es?.readyState === EventSource.CLOSED) connect(); // iOS can kill the stream while suspended

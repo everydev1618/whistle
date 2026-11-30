@@ -35,6 +35,10 @@ code { font-family: var(--f-mono); font-size: .86em }
 .herd-head .t { display: flex; align-items: center; gap: 12px }
 .herd-head .count { margin-left: auto }
 .add { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 0; background: var(--accent); color: var(--accent-ink); font-size: 24px; font-weight: 500; line-height: 1; display: grid; place-items: center; padding: 0 0 2px }
+.bell { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: transparent; color: var(--muted); display: grid; place-items: center; padding: 0 }
+.bell[aria-pressed="true"] { color: var(--accent); border-color: var(--accent-soft); background: var(--accent-soft) }
+.bell[aria-pressed="true"] svg { fill: currentColor }
+.bell:active { transform: scale(.9) }
 .herd-head h1 { margin: 0; font-size: 32px; font-weight: 800; letter-spacing: -.03em }
 .count { font-size: 13px; color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums }
 .sessions { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none }

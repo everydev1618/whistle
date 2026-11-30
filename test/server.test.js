@@ -316,3 +316,36 @@ test('refuses to listen beyond this Mac unless told to, since the login header c
   for (const host of ['0.0.0.0', '::', '100.64.1.2', 'my-mac.local']) assert.match(exposureError({ host }), /WHISTLE_ALLOW_REMOTE/);
   assert.equal(exposureError({ host: '0.0.0.0', allowRemote: true }), null);
 });
+
+test('push: the key, subscribe, presence, a test push, unsubscribe; 503 when push is off', async () => {
+  const calls = [];
+  const subs = new Map();
+  const notifier = {
+    publicKey: 'PUBKEY',
+    count: user => [...subs.values()].filter(u => u === user).length,
+    subscribe(user, sub) { if (!sub?.endpoint?.startsWith('https://')) throw new Error('push endpoint must be https'); subs.set(sub.endpoint, user); },
+    unsubscribe(endpoint) { subs.delete(endpoint); },
+    presence(user, visible) { calls.push(['presence', user, visible]); },
+    async test(user) { calls.push(['test', user]); return 1; },
+  };
+  const s = createServer({ hub: new FakeHub(), notifier, log: () => {} });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${s.address().port}/api/push`;
+  const me = { 'content-type': 'application/json', 'tailscale-user-login': 'me@github' };
+  const postTo = (p, body) => fetch(at + p, { method: 'POST', headers: me, body: JSON.stringify(body) });
+  try {
+    assert.deepEqual(await (await fetch(at, { headers: me })).json(), { key: 'PUBKEY', subscribed: false });
+    const sub = { endpoint: 'https://web.push.apple.com/x', keys: { p256dh: 'p', auth: 'a' } };
+    assert.equal((await postTo('/subscribe', sub)).status, 201);
+    assert.equal((await (await fetch(at, { headers: me })).json()).subscribed, true);
+    assert.equal((await postTo('/subscribe', { endpoint: 'http://nope' })).status, 400);
+    assert.equal((await postTo('/presence', { visible: true })).status, 200);
+    assert.equal((await postTo('/test', {})).status, 200);
+    assert.deepEqual(calls, [['presence', 'me@github', true], ['test', 'me@github']]);
+    assert.equal((await postTo('/unsubscribe', { endpoint: sub.endpoint })).status, 200);
+    assert.equal((await (await fetch(at, { headers: me })).json()).subscribed, false);
+  } finally { s.close(); }
+  const off = await fetch(base + '/api/push');
+  assert.equal(off.status, 503);
+  assert.equal((await off.json()).error.code, 'push_off');
+});

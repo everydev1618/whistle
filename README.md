@@ -139,6 +139,16 @@ change nothing until you say go.
   </tr>
 </table>
 
+### Notifications
+
+Tap the **bell** at the top of the home screen to have your phone tell you when an agent starts
+asking you something or finishes a turn. Tapping a notification opens that agent. Nothing is
+pushed while you have Whistle open on screen, since you're already looking at it.
+
+On iPhone this only works in the home-screen app (iOS 16.4 or newer), not in a Safari tab.
+Notifications go out from your Mac through Apple's push service. The text is encrypted so only
+your phone can read it.
+
 ### Staying current
 
 The app updates live as your agents work. After `npm run deploy` the phone reloads itself, or
@@ -156,6 +166,7 @@ Set these in the plist's `EnvironmentVariables`. The full list is in
 | `WHISTLE_CLAUDE_CONFIG_DIR` | Which Claude login to use for reply suggestions and routing. |
 | `WHISTLE_NEXT_STEPS=off` | Turns off the Haiku suggestions (and routing from the home mic). |
 | `WHISTLE_VOICE=off` | Turns off the mics. |
+| `WHISTLE_PUSH=off` | Turns off notifications. |
 
 ## How it works
 

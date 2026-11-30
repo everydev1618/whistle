@@ -31,9 +31,11 @@ Share → Add to Home Screen.
 | `HERDR_CONFIG_DIR` | `~/.config/herdr` | default session + `sessions/<name>/` |
 | `WHISTLE_CLAUDE_DIRS` | every `~/.claude` and `~/.claude-*` | comma-separated |
 | `WHISTLE_ALLOWED_USERS` | anyone | checked against `Tailscale-User-Login` |
-| `WHISTLE_STATE_DIR` | `~/.config/whistle` | per-user settings (`prefs.json`), seen/done marks (`marks.json`), queued messages (`queue.json`), cached Haiku suggestions (`nextsteps.json`), screenshots from the phone (`uploads/`, cleared after a week) |
+| `WHISTLE_STATE_DIR` | `~/.config/whistle` | per-user settings (`prefs.json`), seen/done marks (`marks.json`), queued messages (`queue.json`), cached Haiku suggestions (`nextsteps.json`), push subscriptions (`push.json`) and the key that signs pushes (`vapid.json`, made on first start), screenshots from the phone (`uploads/`, cleared after a week) |
 | `WHISTLE_NEXT_STEPS` | on | `off` disables the Haiku next-step buttons |
 | `WHISTLE_VOICE` | on | `off` turns hold-to-talk off |
+| `WHISTLE_PUSH` | on | `off` turns notifications off |
+| `WHISTLE_PUSH_SUBJECT` | the GitHub repo URL | contact sent to push services with each push (`mailto:` or `https:`) |
 | `WHISTLE_WHISPER_MODEL` | `<state dir>/models/ggml-large-v3-turbo-q5_0.bin` | |
 | `WHISTLE_WHISPER_BIN` | `whisper-cli` | |
 | `WHISTLE_CODE_DIR` | `~/Code` | where New space finds folders and makes or clones repos |
@@ -65,6 +67,10 @@ per pane, so Whistle polls `agent.list` on every session every 1.5s and diffs.
 | `POST /api/transcribe` | raw audio body (`audio/mp4` from iPhone, `audio/webm`, ≤25 MB) → `{ "text" }`, via whisper.cpp on this Mac. Empty text means nothing was said |
 | `POST /api/route` | `{ "text" }` → where something said on the home screen goes, picked by Haiku and checked against what's here: `{ kind: "space", spaceId }`, `{ kind: "folder", cwd }`, `{ kind: "init" }`, `{ kind: "clone", repo }` or `{ kind: "unsure" }`, each with `where`, `label` and `prompt` (what you said minus the routing words). Off when voice or next steps are off |
 | `POST /api/uploads` | raw image body (`content-type: image/png\|jpeg\|gif\|webp`, ≤25 MB) → `{ "path" }` on this Mac. The app adds `[Image: <path>]` lines to the prompt so the agent reads it |
+| `GET /api/push` | `{ key, subscribed }`: the VAPID public key, and whether the caller has a phone signed up. 503 `push_off` when off |
+| `POST /api/push/subscribe`, `/unsubscribe` | a `PushSubscription` as JSON / `{ endpoint }` |
+| `POST /api/push/presence` | `{ visible }`: the app is on screen, so hold pushes for this user. Lapses after a minute without another |
+| `POST /api/push/test` | push "Notifications are on." to the caller's phones → `{ sent }` |
 | `GET /api/events` | SSE: `snapshot`, then `change` (added / changed / removed / spaces) |
 | `GET /api/marks`, `POST /api/marks` | which agents you've seen / marked done, per turn: `{ "id", "kind": "seen"\|"done"\|"undone", "turn" }` |
 | `GET` / `PUT /api/prefs` | the caller's settings, e.g. `{ "filter": "Work" }`, keyed by Tailscale login |
@@ -111,6 +117,20 @@ what you said plus every space, folder in ~/Code and GitHub repo (`POST /api/rou
 says where it'll go with the message minus the routing words. A space, or a folder that gets a new
 space, starts by itself after 3 seconds unless you touch the card; a new repo or a clone waits for
 a tap. If it can't tell, the card asks you to pick a space or make a new one.
+
+## Notifications
+
+`src/webpush.js` does Web Push with only `node:crypto`: a VAPID JWT (ES256) for the push
+service and the aes128gcm payload encryption from RFC 8291. `src/notify.js` watches the hub's
+change events and pushes when an agent goes from working to done ("finished") or from any
+known status to blocked ("asking you"). Agents seen for the first time after a restart don't
+push. A subscription the push service answers 404 or 410 for is dropped.
+
+The phone's service worker (`public/sw.js`) only handles `push` and `notificationclick`; it
+has no fetch handler, so it caches nothing. While the home-screen app is on screen it posts
+`presence` every 30s and on every visibility change, and pushes for that user are held. Only a
+device with notifications on reports presence, so a Whistle tab open on the Mac doesn't hold
+back pushes to the phone.
 
 ## Queue
 
