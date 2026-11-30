@@ -96,3 +96,17 @@ test('VAPID keys are made once and kept', () => {
   const b = Notifier.loadKeys(path.join(path.dirname(file), 'vapid.json'));
   assert.equal(a.publicKey, b.publicKey);
 });
+
+test('each push carries how many agents are asking, for the app icon badge', async () => {
+  const { n, sent } = setup();
+  n.subscribe('me@x', SUB);
+  const two = { ...ag('working'), id: 'default/w1:p2' };
+  await n.observe({ type: 'added', agent: ag('working') });
+  await n.observe({ type: 'added', agent: { ...two, status: 'blocked' } });
+  await n.observe({ type: 'changed', agent: ag('blocked') });
+  assert.equal(sent.at(-1)[1].badge, 2);
+  await n.observe({ type: 'removed', id: 'default/w1:p2' });
+  await n.observe({ type: 'changed', agent: ag('working') });
+  await n.observe({ type: 'changed', agent: ag('done') });
+  assert.equal(sent.at(-1)[1].badge, 0);
+});

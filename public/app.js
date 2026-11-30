@@ -1,5 +1,5 @@
 import { mdBlocks } from './md.js';
-import { groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces } from './herd.js';
+import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces } from './herd.js';
 import { withImages } from './attach.js';
 import { browserSupport, currentSubscription, enable as enablePush, disable as disablePush, worker as pushWorker } from './push.js';
 import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, AUTO_GO_MS, CANCEL_PX } from './voice.js';
@@ -950,6 +950,7 @@ function slideIn(el, cls) {
 }
 
 function render() {
+  setBadge();
   if (state.openId) renderSession();
   else if (location.hash.startsWith('#s=')) renderSpace();
   else renderHerd();
@@ -971,6 +972,15 @@ function toast(msg, action, ms) {
 // The bell turns push on for this phone. While the app is on screen it tells the Mac,
 // which then holds pushes for you (they'd only repeat what you're looking at).
 const push = { support: browserSupport(), key: null, on: false };
+// Keep the app icon's badge at the number of agents asking you. Needs notifications on.
+let lastBadge = null;
+function setBadge() {
+  if (!push.on || !navigator.setAppBadge) return;
+  const n = badgeCount([...state.agents.values()]);
+  if (n === lastBadge) return;
+  lastBadge = n;
+  navigator.setAppBadge(n).catch(() => {});
+}
 function renderBell() {
   const b = $('#bell');
   b.hidden = push.support === 'unsupported' || (push.support === 'ok' && !push.key);
@@ -987,6 +997,7 @@ async function loadPush() {
     // The Mac forgot this phone (say the push service once refused it): sign it up again.
     if (sub && !subscribed) await api('/api/push/subscribe', sub.toJSON()).catch(() => {});
     push.on = !!sub;
+    setBadge();
     sayVisible(!document.hidden);
   } catch { push.key = null; }
   renderBell();
@@ -1002,12 +1013,12 @@ async function togglePush() {
   if (push.on) {
     return confirmSheet({ title: 'Turn notifications off?', body: "This phone stops hearing when an agent asks you something or finishes.", label: 'Turn off', run: async () => {
       await disablePush(api).catch(() => {});
-      push.on = false; renderBell(); toast('Notifications off');
+      push.on = false; lastBadge = null; navigator.clearAppBadge?.().catch(() => {}); renderBell(); toast('Notifications off');
     } });
   }
   try {
     await enablePush(api, push.key);
-    push.on = true; renderBell(); sayVisible(true);
+    push.on = true; renderBell(); sayVisible(true); setBadge();
     toast("Notifications on. You'll hear when an agent asks you something or finishes.", null, 4000);
   } catch (e) {
     toast(e.code === 'denied' ? 'Notifications are blocked. Turn them on in Settings → Notifications → Whistle.' : `Couldn't turn notifications on: ${e.message}`, null, 5000);

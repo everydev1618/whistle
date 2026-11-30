@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces } from '../public/herd.js';
+import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces } from '../public/herd.js';
 
 const NOW = Date.parse('2026-11-08T20:00:00Z');
 const ago = h => new Date(NOW - h * 3600e3).toISOString();
@@ -124,4 +124,9 @@ test('a space whose only news is more than a day old stays quiet', () => {
   const { active, quiet } = arrangeSpaces(tiles, [], NOW);
   assert.deepEqual(tids(active), ['today']);
   assert.deepEqual(tids(quiet), ['stale']);
+});
+
+test('the app icon badge counts agents asking, in every session', () => {
+  assert.equal(badgeCount([ag('a', 'blocked', 1), ag('b', 'done', 1), { ...ag('c', 'blocked', 2), session: 'work' }]), 2);
+  assert.equal(badgeCount([]), 0);
 });

@@ -143,7 +143,8 @@ change nothing until you say go.
 
 Tap the **bell** at the top of the home screen to have your phone tell you when an agent starts
 asking you something or finishes a turn. Tapping a notification opens that agent. Nothing is
-pushed while you have Whistle open on screen, since you're already looking at it.
+pushed while you have Whistle open on screen, since you're already looking at it. The app icon
+shows a badge with how many agents are asking you.
 
 On iPhone this only works in the home-screen app (iOS 16.4 or newer), not in a Safari tab.
 Notifications go out from your Mac through Apple's push service. The text is encrypted so only

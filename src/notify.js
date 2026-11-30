@@ -76,7 +76,7 @@ export class Notifier {
     const prev = this.#status.get(ev.agent.id);
     this.#status.set(ev.agent.id, ev.agent.status);
     const n = notice(prev, ev.agent);
-    if (n) await this.#push(n, user => this.#away(user));
+    if (n) await this.#push({ ...n, badge: [...this.#status.values()].filter(s => s === 'blocked').length }, user => this.#away(user));
   }
 
   // A test notification to every phone this user subscribed; returns how many.

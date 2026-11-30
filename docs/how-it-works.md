@@ -124,7 +124,9 @@ a tap. If it can't tell, the card asks you to pick a space or make a new one.
 service and the aes128gcm payload encryption from RFC 8291. `src/notify.js` watches the hub's
 change events and pushes when an agent goes from working to done ("finished") or from any
 known status to blocked ("asking you"). Agents seen for the first time after a restart don't
-push. A subscription the push service answers 404 or 410 for is dropped.
+push. A subscription the push service answers 404 or 410 for is dropped. Each push carries `badge`,
+the number of agents asking, which the service worker puts on the app icon; the app keeps it
+current while open (`badgeCount` in `public/herd.js`).
 
 The phone's service worker (`public/sw.js`) only handles `push` and `notificationclick`; it
 has no fetch handler, so it caches nothing. While the home-screen app is on screen it posts

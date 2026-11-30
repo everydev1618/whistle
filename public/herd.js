@@ -13,6 +13,9 @@ export const turnKey = a => a.endedAt || a.lastPrompt || '';
 export const isSeen = (a, marks) => a.status === 'idle' || marks[a.id]?.seen === turnKey(a);
 export const isDone = (a, marks) => marks[a.id]?.done === turnKey(a);
 
+// The number on the app icon: agents waiting on you, whatever session filter is on.
+export const badgeCount = agents => agents.filter(a => a.status === 'blocked').length;
+
 export function groupAgents(agents, marks, now = Date.now()) {
   const asking = [], finished = [], working = [], earlier = [];
   for (const a of agents) {
