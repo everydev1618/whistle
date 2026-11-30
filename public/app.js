@@ -109,6 +109,9 @@ function connect() {
     state.sessions = d.sessions;
     state.spaces = d.spaces || [];
     render();
+    // A snapshot comes on every (re)connect, and iOS drops the stream while the phone
+    // is locked, so the open conversation may have missed whole answers meanwhile.
+    if (state.openId) refreshDetailSoon();
   });
   es.addEventListener('change', e => {
     const ev = JSON.parse(e.data);
@@ -761,24 +764,28 @@ function bindSwipes() {
 
 // ---------- session ----------
 let refreshT;
-function refreshDetailSoon() { clearTimeout(refreshT); refreshT = setTimeout(loadDetail, 350); }
+// A refresh follows a change, so it never reuses a request that started before it.
+function refreshDetailSoon() { clearTimeout(refreshT); refreshT = setTimeout(() => loadDetail({ fresh: true }), 350); }
 
 const inflight = new Map(); // agentId -> detail request, shared by prefetch and open
-function fetchDetail(id) {
-  if (!inflight.has(id)) {
-    inflight.set(id, api(`/api/agents/${encodeURIComponent(id)}`)
-      .then(d => { state.details.set(id, d); return d; })
-      .finally(() => setTimeout(() => inflight.delete(id), 300)));
+function fetchDetail(id, { fresh = false } = {}) {
+  if (fresh || !inflight.has(id)) {
+    const req = api(`/api/agents/${encodeURIComponent(id)}`)
+      .then(d => { if (inflight.get(id) === req) state.details.set(id, d); return d; })
+      .finally(() => setTimeout(() => { if (inflight.get(id) === req) inflight.delete(id); }, 300));
+    inflight.set(id, req);
   }
   return inflight.get(id);
 }
 
-async function loadDetail() {
+let detailSeq = 0;
+async function loadDetail(opts) {
   const id = state.openId;
   if (!id) return;
+  const seq = ++detailSeq;
   try {
-    const d = await fetchDetail(id);
-    if (state.openId !== id) return;
+    const d = await fetchDetail(id, opts);
+    if (state.openId !== id || seq !== detailSeq) return; // a newer load is on its way
     state.detail = d;
     renderSession();
   } catch (e) {
@@ -1277,6 +1284,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   if (updatePending && safeToReload()) return location.reload();
   if (es?.readyState === EventSource.CLOSED) connect(); // iOS can kill the stream while suspended
+  if (state.openId) refreshDetailSoon();
   loadPrefs();
   loadMarks();
 });
