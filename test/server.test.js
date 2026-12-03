@@ -17,6 +17,14 @@ class FakeHub extends EventEmitter {
     this.sent.push(['prompt', id, text]);
   }
   async keys(id, keys) { this.sent.push(['keys', id, keys]); }
+  async rename(id, name) {
+    if (id !== 'default/w1:p1') throw new HerdrError('not_found', 'no agent');
+    this.sent.push(['rename', id, name]);
+  }
+  async closeAgent(id) {
+    if (id !== 'default/w1:p1') throw new HerdrError('not_found', 'no agent');
+    this.sent.push(['closeAgent', id]);
+  }
   enqueue(id, text) {
     if (id !== 'default/w1:p1') throw new HerdrError('not_found', 'no agent');
     if (!text.trim()) throw new HerdrError('bad_queue', 'message is empty');
@@ -271,6 +279,19 @@ test('DELETE /api/spaces/:id closes the space', async () => {
   assert.equal((await del('default/w1')).status, 200);
   assert.deepEqual(hub.sent.at(-1), ['close', 'default/w1']);
   assert.equal((await del('default/w7')).status, 404);
+});
+
+test('PATCH /api/agents/:id renames it, DELETE closes it', async () => {
+  const at = id => base + '/api/agents/' + encodeURIComponent(id);
+  const patch = (id, body) => fetch(at(id), { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await patch('default/w1:p1', { name: 'Pricing' })).status, 200);
+  assert.deepEqual(hub.sent.at(-1), ['rename', 'default/w1:p1', 'Pricing']);
+  assert.equal((await patch('default/w1:p1', { name: 7 })).status, 400);
+  assert.equal((await patch('default/w1:p1', { name: 'x'.repeat(81) })).status, 400);
+  assert.equal((await patch('default/w7:p1', { name: 'x' })).status, 404);
+  assert.equal((await fetch(at('default/w1:p1'), { method: 'DELETE' })).status, 200);
+  assert.deepEqual(hub.sent.at(-1), ['closeAgent', 'default/w1:p1']);
+  assert.equal((await fetch(at('default/w7:p1'), { method: 'DELETE' })).status, 404);
 });
 
 test('POST /api/transcribe turns audio into text, 503 when voice is off', async () => {

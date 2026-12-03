@@ -420,6 +420,79 @@ async function startAgent(spaceId, label, prompt, started = () => {}, { plan = f
   }
 }
 
+// Tap the agent's title: rename it, mark it done, start over, or close it.
+function agentMenu(id) {
+  const a = state.agents.get(id) || state.detail?.agent;
+  if (!a) return;
+  closeSheet();
+  const finished = a.status === 'done' || a.status === 'idle';
+  const scrim = Object.assign(document.createElement('div'), { className: 'scrim' });
+  const sheet = Object.assign(document.createElement('div'), { className: 'sheet' });
+  sheet.innerHTML = `<b class="sh">${esc(a.title || a.project)}<small>${esc(a.project)} · ${esc(a.session)}/${esc(a.paneId)}</small></b>
+    <button data-m="rename">Rename…<small>${a.name ? 'Clear the name to go back to Claude\'s own title.' : 'Shown here and in herdr in place of Claude\'s title.'}</small></button>
+    ${finished && !isDone(a, state.marks) ? '<button data-m="done">Mark done<small>Off your list until it does something new.</small></button>' : ''}
+    ${finished ? '<button data-m="clear">New session<small>Clears the conversation (/clear) in the same tab.</small></button>' : ''}
+    <button data-m="close" class="del">Close…<small>Ends this Claude session and closes its tab in herdr.</small></button>
+    <button data-m="cancel">Cancel</button>`;
+  scrim.onclick = closeSheet;
+  sheet.onclick = e => {
+    const m = e.target.closest('button')?.dataset.m;
+    if (!m) return;
+    closeSheet();
+    if (m === 'rename') renameSheet(a);
+    else if (m === 'done') markDone(a.id);
+    else if (m === 'clear') clearSession(a.id);
+    else if (m === 'close') closeAgent(a);
+  };
+  document.body.append(scrim, sheet);
+}
+
+async function agentCall(id, method, body) {
+  const r = await fetch(`/api/agents/${encodeURIComponent(id)}`, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || `HTTP ${r.status}`);
+}
+
+function renameSheet(a) {
+  closeSheet();
+  const scrim = Object.assign(document.createElement('div'), { className: 'scrim' });
+  const sheet = Object.assign(document.createElement('form'), { className: 'sheet make' });
+  sheet.innerHTML = `<b class="ct">Rename</b>
+    <input id="rn-name" value="${esc(a.name || a.title || '')}" placeholder="${esc(a.project)}" autocomplete="off" maxlength="80" enterkeyhint="done">
+    <p class="note">Leave it empty to show Claude's own title again.</p>
+    <button class="go" type="submit">Save</button>
+    <button type="button" data-cancel>Cancel</button>`;
+  scrim.onclick = closeSheet;
+  $('[data-cancel]', sheet).onclick = closeSheet;
+  sheet.onsubmit = async e => {
+    e.preventDefault();
+    const name = $('#rn-name', sheet).value.trim();
+    closeSheet();
+    try {
+      await agentCall(a.id, 'PATCH', { name });
+      toast(name ? `Renamed to ${name}` : 'Showing Claude\'s title again');
+    } catch (err) { toast(`Not renamed: ${err.message}`, null, 5000); }
+  };
+  document.body.append(scrim, sheet);
+  const input = $('#rn-name', sheet);
+  input.focus();
+  input.select();
+}
+
+function closeAgent(a) {
+  confirmSheet({
+    title: `Close ${a.title || a.project}?`,
+    body: `Ends this Claude session and closes its tab in herdr.${a.status === 'working' ? ' It is still working.' : ''} The conversation stays on disk, so claude --resume can bring it back.`,
+    label: 'Close session',
+    run: async () => {
+      try {
+        await agentCall(a.id, 'DELETE');
+        if (state.openId === a.id) location.hash = spaceHash(a);
+        toast(`Closed ${a.title || a.project}`);
+      } catch (e) { toast(`Not closed: ${e.message}`, null, 5000); }
+    },
+  });
+}
+
 // Long-press a space: hide it from home (Whistle only) or delete it in herdr.
 function spaceMenu(spaceId) {
   const sp = state.spaces.find(x => x.id === spaceId);
@@ -1118,6 +1191,7 @@ document.addEventListener('click', e => {
 
 $('#back').onclick = () => { location.hash = spaceHash(state.agents.get(state.openId) || state.detail?.agent); };
 $('#sp-back').onclick = () => { location.hash = ''; };
+$('#s-ttl').onclick = () => agentMenu(state.openId);
 $('#sp-new').onclick = () => newAgentSheet(state.spaceId);
 $('#new-space').onclick = newSpaceSheet;
 $('#bell').onclick = () => togglePush();

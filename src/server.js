@@ -166,6 +166,18 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
           const d = await hub.detail(id);
           return d ? send(res, 200, d) : fail(res, 404, 'not_found', `No agent ${id}`);
         }
+        if (req.method === 'PATCH' && parts.length === 3) {
+          const { name } = await readJson(req);
+          if (typeof name !== 'string' || name.length > 80) return fail(res, 400, 'bad_name', 'name must be text, at most 80 characters.');
+          await hub.rename(id, name);
+          log(`${who} → ${id} rename ${said(name)}`);
+          return send(res, 200, { ok: true });
+        }
+        if (req.method === 'DELETE' && parts.length === 3) {
+          await hub.closeAgent(id);
+          log(`${who} closed agent ${id}`);
+          return send(res, 200, { ok: true });
+        }
         if (req.method === 'POST' && parts[3] === 'prompt') {
           const { text } = await readJson(req);
           if (typeof text !== 'string' || !text.trim()) return fail(res, 400, 'empty_prompt', 'Prompt text is empty.');

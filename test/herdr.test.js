@@ -86,6 +86,26 @@ test('listAllAgents merges agents and spaces from every running session and skip
   ]);
 });
 
+test('an agent whose pane you named shows that name instead of Claude\'s title', async () => {
+  const fakeRpc = async (sock, method) => {
+    if (method === 'workspace.list') return { workspaces: [] };
+    if (method === 'pane.list') return { panes: [{ pane_id: 'w1:p1', label: 'Pricing' }, { pane_id: 'w1:p2' }] };
+    return { agents: ['w1:p1', 'w1:p2'].map(p => ({ pane_id: p, agent: 'claude', agent_status: 'idle', terminal_title_stripped: 'Claude says', cwd: '/x/proj', workspace_id: 'w1' })) };
+  };
+  const { agents } = await listAllAgents([{ name: 'default', socket: 'd' }], fakeRpc);
+  assert.deepEqual(agents.map(a => [a.title, a.name ?? null]), [['Pricing', 'Pricing'], ['Claude says', null]]);
+});
+
+test('an older herdr without pane.list still lists its agents', async () => {
+  const fakeRpc = async (sock, method) => {
+    if (method === 'pane.list') throw new HerdrError('unknown_method', 'pane.list');
+    if (method === 'workspace.list') return { workspaces: [] };
+    return { agents: [{ pane_id: 'w1:p1', agent: 'claude', agent_status: 'idle', terminal_title_stripped: 'T', cwd: '/x/proj', workspace_id: 'w1' }] };
+  };
+  const { agents, sessions } = await listAllAgents([{ name: 'default', socket: 'd' }], fakeRpc);
+  assert.deepEqual([agents.map(a => a.title), sessions[0].running], [['T'], true]);
+});
+
 test('findTranscript follows pane process -> claude pid -> session file -> transcript', () => {
   const claudeDir = path.join(tmp, 'claude');
   fs.mkdirSync(path.join(claudeDir, 'sessions'), { recursive: true });

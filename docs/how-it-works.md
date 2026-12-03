@@ -62,6 +62,8 @@ per pane, so Whistle polls `agent.list` on every session every 1.5s and diffs.
 | `GET /api/agents/:id` | agent + parsed transcript (turns, steps, answer, files, pending question) |
 | `POST /api/agents/:id/prompt` | `{ "text": "push it" }` → `agent.prompt` |
 | `POST /api/agents/:id/keys` | `{ "keys": ["esc"] }` → `agent.send_keys` |
+| `PATCH /api/agents/:id` | `{ "name" }` → `pane.rename`; the pane label is shown in place of Claude's title. An empty name clears it |
+| `DELETE /api/agents/:id` | `pane.close`: ends the Claude session; herdr closes the tab with its last pane |
 | `POST /api/agents/:id/queue` | `{ "text" }` → held until the agent finishes its turn, then sent |
 | `DELETE /api/agents/:id/queue/:item` | cancel a queued message |
 | `POST /api/transcribe` | raw audio body (`audio/mp4` from iPhone, `audio/webm`, ≤25 MB) → `{ "text" }`, via whisper.cpp on this Mac. Empty text means nothing was said |

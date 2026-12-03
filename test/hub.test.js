@@ -17,7 +17,7 @@ function fakeRpc(state) {
     if (method === 'workspace.list') return { workspaces: state.spaces?.[socket] || [] };
     if (method === 'pane.list') return { panes: (state[socket] || []).filter(a => a.workspace_id === params.workspace_id) };
     if (method === 'workspace.create') return { workspace: { workspace_id: 'w5' }, tab: { tab_id: `w5:t${state.tab || '1'}` }, root_pane: { pane_id: 'w5:p1' } };
-    if (method === 'workspace.close') return { ok: true };
+    if (method === 'workspace.close' || method === 'pane.rename' || method === 'pane.close') return { ok: true };
     if (method === 'tab.create') return { tab: { tab_id: `${params.workspace_id}:t${state.tab || '9'}` }, root_pane: { pane_id: `${params.workspace_id}:p9` } };
     if (method === 'agent.start') {
       fn.onStart?.();
@@ -451,6 +451,26 @@ test('deleting a space closes its herdr workspace', async () => {
   await hub.closeSpace('work/w2');
   assert.deepEqual(rpc.calls.find(c => c[1] === 'workspace.close'), ['w.sock', 'workspace.close', { workspace_id: 'w2' }]);
   await assert.rejects(hub.closeSpace('work/w9'), e => e.code === 'not_found');
+});
+
+test('renaming an agent labels its herdr pane; an empty name clears it', async () => {
+  const rpc = fakeRpc({ 'w.sock': [raw('w2:p3', 'idle')] });
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere' });
+  await hub.poll();
+  await hub.rename('work/w2:p3', '  Pricing page  ');
+  assert.deepEqual(rpc.calls.filter(c => c[1] === 'pane.rename').at(-1), ['w.sock', 'pane.rename', { pane_id: 'w2:p3', label: 'Pricing page' }]);
+  await hub.rename('work/w2:p3', '   ');
+  assert.deepEqual(rpc.calls.filter(c => c[1] === 'pane.rename').at(-1), ['w.sock', 'pane.rename', { pane_id: 'w2:p3', label: null }]);
+  await assert.rejects(hub.rename('work/w2:p9', 'x'), e => e.code === 'not_found');
+});
+
+test('closing an agent closes its herdr pane (and its tab, when it is the only pane)', async () => {
+  const rpc = fakeRpc({ 'w.sock': [raw('w2:p3', 'idle')] });
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere' });
+  await hub.poll();
+  await hub.closeAgent('work/w2:p3');
+  assert.deepEqual(rpc.calls.find(c => c[1] === 'pane.close'), ['w.sock', 'pane.close', { pane_id: 'w2:p3' }]);
+  await assert.rejects(hub.closeAgent('work/w2:p9'), e => e.code === 'not_found');
 });
 
 test('after a prompt or keys, the running hub polls right away instead of waiting out the interval', async () => {

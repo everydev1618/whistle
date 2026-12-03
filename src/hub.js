@@ -413,6 +413,20 @@ export class Hub extends EventEmitter {
     return new HerdrError('agent_did_not_start', `Claude didn't start in the new tab.${tail ? ` Its screen: ${clip(tail, 200)}` : ''}`);
   }
 
+  // Names the agent by labelling its herdr pane, so herdr shows the name too. Empty clears it.
+  async rename(id, name) {
+    const { agent, socket } = this.#target(id);
+    await this.rpc(socket, 'pane.rename', { pane_id: agent.paneId, label: name.trim() || null });
+    this.#nudge();
+  }
+
+  // Ends the agent's Claude session by closing its pane; herdr drops the tab with its last pane.
+  async closeAgent(id) {
+    const { agent, socket } = this.#target(id);
+    await this.rpc(socket, 'pane.close', { pane_id: agent.paneId });
+    this.#nudge();
+  }
+
   async keys(id, keys) {
     const { agent, socket } = this.#target(id);
     await this.rpc(socket, 'agent.send_keys', { target: agent.paneId, keys });

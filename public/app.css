@@ -153,11 +153,16 @@ code { font-family: var(--f-mono); font-size: .86em }
 .sheet.make [hidden] { display: none }
 
 /* session */
-.nav { display: flex; align-items: center; gap: 8px; padding: calc(6px + var(--top)) var(--gutter-r) 10px calc(var(--gutter-l) - 6px); border-bottom: 1px solid var(--line); background: var(--bg) }
-.back { border: 0; background: none; color: var(--accent); font-weight: 700; font-size: 15px; padding: 6px; flex: none }
-.ttl { min-width: 0; flex: 1 }
-.ttl b { display: block; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.ttl span { font-family: var(--f-mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block }
+.nav { display: flex; align-items: center; gap: 10px; min-height: calc(64px + var(--top)); padding: calc(12px + var(--top)) var(--gutter-r) 12px calc(var(--gutter-l) - 6px); border-bottom: 1px solid var(--line); background: var(--bg) }
+.back { border: 0; background: none; color: var(--accent); font-weight: 700; font-size: 15px; padding: 8px 6px; flex: none; max-width: 34%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ttl { min-width: 0; flex: 1; display: grid; gap: 2px }
+.ttl b { display: block; font-size: 17px; font-weight: 700; letter-spacing: -.01em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ttl > span { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block }
+.ttl.tap { border: 0; background: none; text-align: left; padding: 4px 8px; margin: -4px -8px; border-radius: 10px }
+.ttl.tap b { display: flex; align-items: center; gap: 4px }
+.ttl.tap b > span { overflow: hidden; text-overflow: ellipsis }
+.ttl.tap .chev { flex: none; color: var(--muted) }
+.ttl.tap:active { background: var(--idle-soft) }
 .earlier { all: unset; cursor: pointer; display: block; text-align: center; color: var(--accent); font-weight: 600; font-size: 13px; padding: 14px 0 0 }
 .turn { display: grid; gap: 10px; padding-top: 16px }
 .you { justify-self: end; max-width: 85%; background: var(--accent); color: var(--accent-ink); border-radius: 18px 18px 4px 18px; padding: 8px 13px; font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere }

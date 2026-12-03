@@ -55,7 +55,9 @@ export function findSessions(configDir) {
   return out;
 }
 
-export function toAgent(session, a) {
+// label: the name you gave the pane in herdr or Whistle. It wins over the title
+// Claude sets, which changes as the conversation goes.
+export function toAgent(session, a, label = '') {
   return {
     id: `${session}/${a.pane_id}`,
     session,
@@ -65,7 +67,8 @@ export function toAgent(session, a) {
     tabId: a.tab_id,
     agent: a.agent,
     status: a.agent_status,
-    title: a.terminal_title_stripped || a.terminal_title || '',
+    title: label || a.terminal_title_stripped || a.terminal_title || '',
+    ...(label ? { name: label } : {}),
     cwd: a.cwd,
     project: (a.cwd || '').split('/').filter(Boolean).pop() || '',
     stateSeq: a.state_change_seq,
@@ -81,12 +84,14 @@ export function toSpace(session, w) {
 export async function listAllAgents(sessions, call = rpc) {
   const results = await Promise.all(sessions.map(async s => {
     try {
-      const [r, w] = await Promise.all([
+      const [r, w, p] = await Promise.all([
         call(s.socket, 'agent.list', {}, { timeoutMs: 3000 }),
         call(s.socket, 'workspace.list', {}, { timeoutMs: 3000 }),
+        call(s.socket, 'pane.list', {}, { timeoutMs: 3000 }).catch(() => ({})), // only for names
       ]);
+      const labels = new Map((p.panes || []).filter(x => x.label).map(x => [x.pane_id, x.label]));
       const spaces = (w.workspaces || []).map(x => toSpace(s.name, x)).sort((a, b) => a.number - b.number);
-      return { name: s.name, running: true, agents: (r.agents || []).map(a => toAgent(s.name, a)), spaces };
+      return { name: s.name, running: true, agents: (r.agents || []).map(a => toAgent(s.name, a, labels.get(a.pane_id))), spaces };
     } catch {
       return { name: s.name, running: false, agents: [], spaces: [] };
     }
