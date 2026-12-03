@@ -249,7 +249,7 @@ code { font-family: var(--f-mono); font-size: .86em }
 .ptr[hidden] { display: none }
 
 /* Last, so `all: unset` on .wide/.tile can't undo it: long-press a space opens its menu, never a text selection. */
-[data-space], [data-space] * { -webkit-touch-callout: none !important; -webkit-user-select: none !important; user-select: none !important }
+.card[data-id], .card[data-id] *, [data-space], [data-space] * { -webkit-touch-callout: none !important; -webkit-user-select: none !important; user-select: none !important }
 
 /* ---------- motion: every tap answers right away ---------- */
 button, .card, .chip, .tile, .wide, .rest { transition: transform .28s var(--spring), background-color .15s, opacity .2s, border-color .15s }

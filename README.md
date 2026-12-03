@@ -84,6 +84,7 @@ spaces sit at the bottom as tiles.
 - Tap a space to see its agents. **+ New agent** opens a new Claude tab there.
 - The **+** at the top makes a new space from a folder in `~/Code`, a new repo, or a GitHub clone.
 - Long-press a space to hide it from home or delete it.
+- Tap an agent's title, or long-press its card, to rename it, mark it done, start a new session or close it.
 - The chips under the title filter by herdr session.
 
 <img src="docs/images/space.png" width="250" alt="A space with a working agent and a finished one" align="right">

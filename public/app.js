@@ -420,7 +420,7 @@ async function startAgent(spaceId, label, prompt, started = () => {}, { plan = f
   }
 }
 
-// Tap the agent's title: rename it, mark it done, start over, or close it.
+// Tap the agent's title, or long-press its card: rename it, mark it done, start over, or close it.
 function agentMenu(id) {
   const a = state.agents.get(id) || state.detail?.agent;
   if (!a) return;
@@ -1122,19 +1122,23 @@ setInterval(() => { if (!document.hidden) sayVisible(true); }, 30_000);
 // Long-press a space for its menu.
 let pressT = null, pressed = false, px = 0, py = 0;
 document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - px, e.clientY - py) > 10) clearTimeout(pressT); });
+// Long-press a space or an agent card for its menu; a suggestion chip for its text in the draft.
+const AGENT_CARD = '.card[data-id]';
+const PRESSABLE = `[data-act],[data-space],${AGENT_CARD}`;
 // Start loading an agent as soon as a finger lands on it, so it's there by the tap.
 document.addEventListener('pointerdown', e => {
   const open = e.target.closest('[data-open]');
   if (open) fetchDetail(open.dataset.open).catch(() => {});
 }, { capture: true });
 document.addEventListener('pointerdown', e => {
-  const el = e.target.closest('[data-act],[data-space]');
-  if (!el) return;
+  const el = e.target.closest(PRESSABLE);
+  if (!el || (el.matches(AGENT_CARD) && e.target.closest('.chip'))) return;
   pressed = false;
   px = e.clientX; py = e.clientY;
   clearTimeout(pressT);
-  if (el.dataset.space) {
-    pressT = setTimeout(() => { pressed = true; getSelection()?.removeAllRanges(); navigator.vibrate?.(10); spaceMenu(el.dataset.space); }, 450);
+  const menu = el.dataset.space ? () => spaceMenu(el.dataset.space) : el.matches(AGENT_CARD) ? () => agentMenu(el.dataset.id) : null;
+  if (menu) {
+    pressT = setTimeout(() => { pressed = true; getSelection()?.removeAllRanges(); navigator.vibrate?.(10); menu(); }, 450);
     return;
   }
   pressT = setTimeout(() => {
@@ -1153,16 +1157,18 @@ document.addEventListener('pointerdown', e => {
   }, 450);
 });
 for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => clearTimeout(pressT));
-document.addEventListener('selectstart', e => { if (e.target.closest?.('[data-space]')) e.preventDefault(); });
+document.addEventListener('selectstart', e => { if (e.target.closest?.(`[data-space],${AGENT_CARD}`)) e.preventDefault(); });
 document.addEventListener('contextmenu', e => {
-  if (e.target.closest('[data-act],[data-space]')) e.preventDefault();
-  // A mouse right-click on a space opens its menu too.
-  const sp = e.target.closest('[data-space]');
-  if (sp && e.pointerType !== 'touch' && !pressed) spaceMenu(sp.dataset.space);
+  if (e.target.closest(PRESSABLE)) e.preventDefault();
+  // A mouse right-click on a space or an agent card opens its menu too.
+  if (e.pointerType === 'touch' || pressed) return;
+  const sp = e.target.closest('[data-space]'), card = e.target.closest(AGENT_CARD);
+  if (sp) spaceMenu(sp.dataset.space);
+  else if (card && !e.target.closest('.chip')) agentMenu(card.dataset.id);
 });
 
 document.addEventListener('click', e => {
-  if (pressed && e.target.closest('[data-act],[data-space]')) { pressed = false; return; }
+  if (pressed && e.target.closest(PRESSABLE)) { pressed = false; return; }
   const el = e.target.closest('[data-space],[data-act],[data-done],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],.answer > *');
   if (!el) return;
   if (el.dataset.space) location.hash = `s=${encodeURIComponent(el.dataset.space)}`;
