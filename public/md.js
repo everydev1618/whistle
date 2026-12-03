@@ -2,11 +2,28 @@
 // so this returns blocks rather than one HTML string.
 const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
+const link = (u, t = u) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`;
+
+// A bare URL, on already-escaped text: it stops at a space, a tag or an escaped < > ".
+const BARE = /https?:\/\/(?:(?!&lt;|&gt;|&quot;)[^\s<])+/g;
+const count = (s, c) => s.split(c).length - 1;
+// Sentence punctuation after a URL isn't part of it; a closing ) is only when it closes one inside.
+function autolink(s) {
+  return s.replace(BARE, u => {
+    let tail = '';
+    while (/[.,;:!?'*_]$/.test(u) || (u.endsWith(')') && count(u, ')') > count(u, '('))) { tail = u.slice(-1) + tail; u = u.slice(0, -1); }
+    return link(u) + tail;
+  });
+}
+
+// Code spans and [text](url) links are left alone; bare URLs are linked in the text between them.
 export function inline(s) {
-  return esc(s)
-    .replace(/`([^`]+)`/g, '<code>$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, t, u) => (/^https?:\/\//.test(u) ? `<a href="${u}" target="_blank" rel="noopener">${t}</a>` : t));
+  return esc(s).split(/(`[^`]+`|\[[^\]]+\]\([^)\s]+\))/).map((part, i) => {
+    if (i % 2 === 0) return autolink(part);
+    if (part.startsWith('`')) return `<code>${part.slice(1, -1)}</code>`;
+    const [, t, u] = part.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+    return /^https?:\/\//.test(u) ? link(u, t) : t;
+  }).join('').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 }
 
 const quoteRe = /^\s*> ?/;

@@ -57,3 +57,24 @@ test('a table right under a paragraph line still splits off', () => {
   const blocks = mdBlocks('Results:\n| a | b |\n|---|---|\n| 1 | 2 |');
   assert.deepEqual(blocks.map(b => b.tag), ['p', 'table']);
 });
+
+const a = u => `<a href="${u}" target="_blank" rel="noopener">${u}</a>`;
+
+test('bare URLs become links, without the sentence punctuation around them', () => {
+  assert.equal(mdBlocks('The full report is at https://app.example.com/submissions/17.')[0].html, `The full report is at ${a('https://app.example.com/submissions/17')}.`);
+  assert.equal(mdBlocks('watch his Loom (https://www.loom.com/share/5976bc5c). He may')[0].html, `watch his Loom (${a('https://www.loom.com/share/5976bc5c')}). He may`);
+  assert.equal(mdBlocks('See https://en.wikipedia.org/wiki/Foo_(bar), then go')[0].html, `See ${a('https://en.wikipedia.org/wiki/Foo_(bar)')}, then go`);
+  assert.equal(mdBlocks('Open <https://a.com/x> or "https://b.com/y"')[0].html, `Open &lt;${a('https://a.com/x')}&gt; or &quot;${a('https://b.com/y')}&quot;`);
+  assert.equal(mdBlocks('- one https://a.com/?q=1&r=2')[0].html, `<li>one ${a('https://a.com/?q=1&amp;r=2')}</li>`);
+  assert.equal(mdBlocks('**https://a.com**')[0].html, `<strong>${a('https://a.com')}</strong>`);
+});
+
+test('URLs already in a markdown link or in code stay as they are', () => {
+  assert.equal(mdBlocks('[site](https://a.com) and `curl https://b.com`')[0].html, '<a href="https://a.com" target="_blank" rel="noopener">site</a> and <code>curl https://b.com</code>');
+  assert.equal(mdBlocks('[https://a.com](https://a.com)')[0].html, '<a href="https://a.com" target="_blank" rel="noopener">https://a.com</a>');
+  assert.equal(mdBlocks('ftp://a.com and javascript:alert(1)')[0].html, 'ftp://a.com and javascript:alert(1)');
+});
+
+test('bold can wrap code', () => {
+  assert.equal(mdBlocks('**use `x` here**')[0].html, '<strong>use <code>x</code> here</strong>');
+});
