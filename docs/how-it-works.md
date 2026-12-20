@@ -43,6 +43,7 @@ Share → Add to Home Screen.
 | `WHISTLE_CLONE_DIRS` | none | clone an owner's repos elsewhere, e.g. `YourOrg=work` |
 | `WHISTLE_CLAUDE_BIN` | `claude` | CLI used for next steps |
 | `WHISTLE_CLAUDE_CONFIG_DIR` | inherited | which Claude login the CLI uses |
+| `CLAUDE_CODE_OAUTH_TOKEN` | none | year-long token from `claude setup-token`; the CLI uses it instead of a login that expires |
 
 ## How a pane becomes a transcript
 

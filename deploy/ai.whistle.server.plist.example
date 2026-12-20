@@ -14,6 +14,8 @@
     <key>WHISTLE_EXTRA_DIRS</key><string>work</string>
     <key>WHISTLE_CLONE_DIRS</key><string>YourOrg=work</string>
     <key>WHISTLE_CLAUDE_CONFIG_DIR</key><string>/Users/YOU/.claude</string>
+    <!-- From `claude setup-token`: lasts a year, so suggestions don't stop when a login expires. -->
+    <key>CLAUDE_CODE_OAUTH_TOKEN</key><string>paste-token-here</string>
   </dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>

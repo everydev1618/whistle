@@ -172,6 +172,7 @@ Set these in the plist's `EnvironmentVariables`. The full list is in
 | `WHISTLE_ALLOWED_USERS` | Tailscale logins allowed in (comma-separated). Set this. |
 | `WHISTLE_CODE_DIR` | Where New space looks for folders and puts new repos. Default `~/Code`. |
 | `WHISTLE_CLAUDE_CONFIG_DIR` | Which Claude login to use for reply suggestions and routing. |
+| `CLAUDE_CODE_OAUTH_TOKEN` | A long-lived token from `claude setup-token`. Normal logins expire, and the suggestions stop until you sign in again. |
 | `WHISTLE_NEXT_STEPS=off` | Turns off the Haiku suggestions (and routing from the home mic). |
 | `WHISTLE_VOICE=off` | Turns off the mics. |
 | `WHISTLE_PUSH=off` | Turns off notifications. |
