@@ -51,13 +51,60 @@ test('asks once per turn, caches the answer and reports when it lands', async ()
   assert.equal(calls.length, 1);
 });
 
-test('a failed run caches nothing useful and is not retried for that turn', async () => {
-  let n = 0;
-  const ns = new NextSteps({ run: async () => { n++; throw new Error('boom'); }, log: () => {} });
+test('a failed run shows no buttons and is not retried until the backoff passes', async () => {
+  let n = 0, t = 0;
+  const ns = new NextSteps({ run: async () => { n++; throw new Error('boom'); }, log: () => {}, now: () => t });
   ns.get('k', ctx, () => {});
   await tick();
   assert.deepEqual(ns.get('k', ctx, () => {}), []);
+  t = 29_000;
+  assert.deepEqual(ns.get('k', ctx, () => {}), []);
   assert.equal(n, 1);
+});
+
+test('after a failure, turns are asked again once the backoff passes, and fill in when it works', async () => {
+  let t = 0, fail = true;
+  const run = async () => { if (fail) throw new Error('login expired'); return { suggestions: [{ label: 'Push it', text: 'push it' }] }; };
+  const ns = new NextSteps({ run, log: () => {}, now: () => t });
+  ns.get('k', ctx, () => {});
+  await tick();
+  fail = false;
+  t = 31_000;
+  const ready = [];
+  assert.equal(ns.get('k', ctx, () => ready.push('k')), null, 'asks again');
+  await tick();
+  assert.deepEqual(ready, ['k']);
+  assert.deepEqual(ns.get('k', ctx, () => {}), [{ label: 'Push it', text: 'push it' }]);
+});
+
+test('while failing, new turns wait out the backoff instead of each running claude', async () => {
+  let n = 0, t = 0;
+  const ns = new NextSteps({ run: async () => { n++; throw new Error('down'); }, log: () => {}, now: () => t });
+  ns.get('a', ctx, () => {});
+  await tick();
+  assert.deepEqual(ns.get('b', ctx, () => {}), [], 'paused: no buttons, no run');
+  assert.equal(n, 1);
+  t = 31_000;
+  ns.get('b', ctx, () => {});
+  await tick();
+  assert.equal(n, 2);
+  t = 31_000 + 59_000;
+  assert.deepEqual(ns.get('b', ctx, () => {}), [], 'the backoff doubled');
+  assert.equal(n, 2);
+});
+
+test('the same failure is logged once, and recovery is logged', async () => {
+  let t = 0, fail = true;
+  const logs = [];
+  const run = async () => { if (fail) throw new Error('login expired'); return { suggestions: [] }; };
+  const ns = new NextSteps({ run, log: m => logs.push(m), now: () => t });
+  for (const k of ['a', 'b', 'c']) { t += 700_000; ns.get(k, ctx, () => {}); await tick(); }
+  assert.deepEqual(logs, ['next steps failed: login expired']);
+  fail = false;
+  t += 700_000;
+  ns.get('d', ctx, () => {});
+  await tick();
+  assert.deepEqual(logs, ['next steps failed: login expired', 'next steps working again']);
 });
 
 test('runs at most `concurrency` at once', async () => {
@@ -98,4 +145,15 @@ test('failures are not saved, so a restart retries them; a corrupt file is ignor
   assert.equal(b.get('k', ctx, () => {}), null, 'asks again');
   fs.writeFileSync(file, '{oops');
   assert.equal(new NextSteps({ file }).get('z', ctx, () => {}) === null, true);
+});
+
+test('turns already queued when a failure lands wait out the backoff too', async () => {
+  let n = 0;
+  const ns = new NextSteps({ run: async () => { n++; throw new Error('down'); }, concurrency: 1, log: () => {}, now: () => 0 });
+  const ready = [];
+  for (const k of ['a', 'b', 'c']) ns.get(k, ctx, () => ready.push(k));
+  for (let i = 0; i < 10; i++) await tick();
+  assert.equal(n, 1);
+  assert.deepEqual(ready, ['a', 'b', 'c']);
+  assert.deepEqual(ns.get('c', ctx, () => {}), []);
 });

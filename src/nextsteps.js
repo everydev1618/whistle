@@ -8,6 +8,10 @@ import path from 'node:path';
 const MODEL = 'claude-haiku-5-5';
 const ANSWER_TAIL = 3000;
 const MAX_CACHE = 500;
+// After a failure (say, an expired login) every run pauses, 30s at first and
+// doubling up to 10 minutes; turns that failed are asked again once it lifts.
+const BACKOFF_MIN = 30_000;
+const BACKOFF_MAX = 10 * 60_000;
 
 const SYSTEM = `You suggest reply buttons for a phone app that steers Claude Code agents.
 Given the agent's last turn, suggest up to 3 prompts the user is most likely to send next.
@@ -75,11 +79,16 @@ export class NextSteps {
   #cache = new Map();   // key -> suggestions, or null while asking
   #queue = [];
   #active = 0;
+  #failed = new Set();  // keys whose last run failed, retried after the pause
+  #pausedUntil = 0;
+  #backoff = BACKOFF_MIN;
+  #lastError = null;
 
   // With `file`, answers are saved there so a restart doesn't ask again.
   // Failures are never saved, so they get retried after a restart.
-  constructor({ run = p => runClaude(p), concurrency = 2, log = console.error, file = null } = {}) {
+  constructor({ run = p => runClaude(p), concurrency = 2, log = console.error, file = null, now = Date.now } = {}) {
     this.run = run;
+    this.now = now;
     this.concurrency = concurrency;
     this.log = log;
     this.file = file;
@@ -108,28 +117,47 @@ export class NextSteps {
   // Returns cached suggestions, or null while they are being worked out;
   // onReady is called once when they land.
   get(key, ctx, onReady) {
-    if (this.#cache.has(key)) return this.#cache.get(key);
+    const paused = this.now() < this.#pausedUntil;
+    if (this.#cache.has(key) && !(this.#failed.has(key) && !paused)) return this.#cache.get(key);
+    if (paused) { this.#cache.set(key, []); this.#failed.add(key); return []; }
+    this.#failed.delete(key);
     this.#cache.set(key, null);
     if (this.#cache.size > MAX_CACHE) {
       const oldest = this.#cache.keys().next().value;
       this.#cache.delete(oldest);
       this.#saved.delete(oldest);
+      this.#failed.delete(oldest);
     }
     this.#queue.push({ key, ctx, onReady });
     this.#pump();
     return null;
   }
 
+  #failure(e) {
+    this.#pausedUntil = this.now() + this.#backoff;
+    this.#backoff = Math.min(this.#backoff * 2, BACKOFF_MAX);
+    if (e.message !== this.#lastError) this.log(`next steps failed: ${e.message}`);
+    this.#lastError = e.message;
+  }
+
+  #recovered() {
+    if (this.#lastError) this.log('next steps working again');
+    this.#lastError = null;
+    this.#backoff = BACKOFF_MIN;
+  }
+
   #pump() {
     while (this.#active < this.concurrency && this.#queue.length) {
       const { key, ctx, onReady } = this.#queue.shift();
+      if (this.now() < this.#pausedUntil) { this.#cache.set(key, []); this.#failed.add(key); onReady(); continue; }
       this.#active++;
       Promise.resolve()
         .then(() => this.run(buildPrompt(ctx)))
-        .then(out => ({ ok: true, s: cleanSuggestions(out) }), e => { this.log(`next steps failed: ${e.message}`); return { ok: false, s: [] }; })
+        .then(out => ({ ok: true, s: cleanSuggestions(out) }), e => { this.#failure(e); return { ok: false, s: [] }; })
         .then(({ ok, s }) => {
+          if (!this.#cache.has(key)) { this.#active--; this.#pump(); return; } // evicted meanwhile
           this.#cache.set(key, s);
-          if (ok) { this.#saved.add(key); this.#save(); }
+          if (ok) { this.#recovered(); this.#saved.add(key); this.#save(); } else this.#failed.add(key);
           this.#active--;
           try { onReady(); } finally { this.#pump(); }
         });
