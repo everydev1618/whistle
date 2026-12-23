@@ -9,6 +9,8 @@ import { Queue } from '../src/queue.js';
 
 const sessions = [{ name: 'default', socket: 'd.sock' }, { name: 'work', socket: 'w.sock' }];
 
+const WAIT = { until: ['working', 'blocked'], timeout_ms: 8000 };
+
 function fakeRpc(state) {
   const calls = [];
   const fn = async (socket, method, params) => {
@@ -32,6 +34,7 @@ function fakeRpc(state) {
       return { agent: { agent_status: ready ? 'idle' : 'unknown', interactive_ready: ready } };
     }
     if (method === 'pane.process_info') return { process_info: { foreground_processes: [{ pid: 7, argv0: 'claude', argv: ['claude'] }] } };
+    if (method === 'agent.prompt' && params.wait && state.stalls > 0) { state.stalls--; throw new HerdrError('agent_prompt_stalled', 'no working state seen'); }
     if (method === 'agent.prompt' || method === 'agent.send_keys') return { ok: true };
     if (method === 'agent.read') return { read: { text: fn.screen || '' } };
     throw new HerdrError('not_found', method);
@@ -276,7 +279,7 @@ test('a new agent opens a tab in the space, in its folder, starts Claude and sen
   assert.deepEqual(made, [
     ['w.sock', 'tab.create', { workspace_id: 'w2', cwd: '/code/demo', label: 'Pricing page' }],
     ['w.sock', 'agent.start', { name: 'pricing-page-t9', kind: 'claude', pane_id: 'w2:p9', timeout_ms: 60000 }],
-    ['w.sock', 'agent.prompt', { target: 'w2:p9', text: 'make the pricing page' }],
+    ['w.sock', 'agent.prompt', { target: 'w2:p9', text: 'make the pricing page', wait: WAIT }],
   ]);
 });
 
@@ -419,7 +422,7 @@ test('a new space opens a herdr workspace in the folder, starts Claude and sends
   assert.deepEqual(made, [
     ['w.sock', 'workspace.create', { label: 'Pricing', cwd: dir, focus: false }],
     ['w.sock', 'agent.start', { name: 'pricing-t1', kind: 'claude', pane_id: 'w5:p1', timeout_ms: 60000 }],
-    ['w.sock', 'agent.prompt', { target: 'w5:p1', text: 'make the pricing page' }],
+    ['w.sock', 'agent.prompt', { target: 'w5:p1', text: 'make the pricing page', wait: WAIT }],
   ]);
 });
 
@@ -568,4 +571,40 @@ test('a queued message waits while a menu is open instead of being typed into it
   await hub.poll();
   assert.equal(rpc.calls.filter(c => c[1] === 'agent.prompt').length, 0);
   assert.equal(queue.list('default/w1:p1').length, 1);
+});
+
+const launchCalls = rpc => rpc.calls.filter(c => ['agent.prompt', 'agent.send_keys'].includes(c[1])).map(c => c[2].text ?? c[2].keys.join());
+
+test('a first prompt Claude dropped while starting is sent again', async () => {
+  const rpc = fakeRpc({ spaces: { 'd.sock': [{ workspace_id: 'w1', label: 'a' }] }, stalls: 1 });
+  rpc.screen = '❯ Try "write a test"\n  ⏵⏵ auto mode on';
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', pauseMs: 0 });
+  await hub.poll();
+  await hub.newAgent('default/w1', { prompt: 'write the post' });
+  assert.deepEqual(launchCalls(rpc), ['write the post', 'write the post']);
+});
+
+test('a first prompt left sitting in the composer gets Enter, not a second copy', async () => {
+  const rpc = fakeRpc({ spaces: { 'd.sock': [{ workspace_id: 'w1', label: 'a' }] }, stalls: 1 });
+  rpc.screen = '❯ write the post\n  ⏵⏵ auto mode on';
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', pauseMs: 0 });
+  await hub.poll();
+  await hub.newAgent('default/w1', { prompt: 'write the post' });
+  assert.deepEqual(launchCalls(rpc), ['write the post', 'enter']);
+});
+
+test('a first prompt that never lands says so instead of looking sent', async () => {
+  const rpc = fakeRpc({ spaces: { 'd.sock': [{ workspace_id: 'w1', label: 'a' }] }, stalls: 99 });
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', pauseMs: 0 });
+  await hub.poll();
+  await assert.rejects(hub.newAgent('default/w1', { prompt: 'write the post' }), e => e.code === 'prompt_lost');
+  assert.equal(launchCalls(rpc).length, 3);
+});
+
+test('a slash command as the first prompt is sent once, since many never show as working', async () => {
+  const rpc = fakeRpc({ spaces: { 'd.sock': [{ workspace_id: 'w1', label: 'a' }] }, stalls: 99 });
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', pauseMs: 0 });
+  await hub.poll();
+  await hub.newAgent('default/w1', { prompt: '/model opus' });
+  assert.deepEqual(launchCalls(rpc), ['/model opus']);
 });

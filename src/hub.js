@@ -373,9 +373,32 @@ export class Hub extends EventEmitter {
       if (text) this.queue.add(id, text);
       return { waiting: true };
     }
-    if (text) await this.rpc(socket, 'agent.prompt', { target: pane, text });
+    if (text) await this.#firstPrompt(socket, pane, text);
     this.poll().catch(() => {});
     return {};
+  }
+
+  // Claude can call itself ready and still drop what's typed while it finishes starting,
+  // so have herdr watch for it to get to work (it gives up after 5s) and try again if it
+  // doesn't. Slash commands go once: many never show as working.
+  async #firstPrompt(socket, pane, text) {
+    if (/^[/!]/.test(text)) return this.rpc(socket, 'agent.prompt', { target: pane, text });
+    const start = text.split('\n')[0].slice(0, 20).trim();
+    for (let tries = 0; tries < 3; tries++) {
+      // Typed but not sent (or sent, and slow to show it): Enter does no harm, a second copy would.
+      const screen = tries ? await this.#screen(socket, { paneId: pane }).catch(() => '') : '';
+      if (screen.includes(start) || screen.includes('[Pasted text')) {
+        await this.rpc(socket, 'agent.send_keys', { target: pane, keys: ['enter'] });
+        return;
+      }
+      try {
+        return await this.rpc(socket, 'agent.prompt', { target: pane, text, wait: { until: ['working', 'blocked'], timeout_ms: 8000 } });
+      } catch (e) {
+        if (e.code !== 'agent_prompt_stalled') throw e;
+        console.error(`first message to ${pane} did not land (try ${tries + 1})`);
+      }
+    }
+    throw new HerdrError('prompt_lost', "Claude started, but your message didn't reach it. Open the new tab and send it there.");
   }
 
   // herdr won't start an agent until the new tab's shell is at its prompt, and
