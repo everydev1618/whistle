@@ -1,5 +1,5 @@
 import { mdBlocks } from './md.js';
-import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces } from './herd.js';
+import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled } from './herd.js';
 import { withImages } from './attach.js';
 import { browserSupport, currentSubscription, enable as enablePush, disable as disablePush, worker as pushWorker } from './push.js';
 import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, spokenIntent, AUTO_GO_MS, CANCEL_PX } from './voice.js';
@@ -23,7 +23,8 @@ const state = {
   hidden: localList('whistle.hidden'), // space ids hidden from home, saved on the server
   showHidden: false,
   details: new Map(),  // agentId -> last detail, so reopening an agent paints at once
-  pending: null,       // { id, text, at } a message sent but not yet in the transcript
+  pending: null,       // { id, text, sent, after, at } a message sent but not yet in the transcript
+  openStrips: new Set(), // turns whose step list is open, by when they started
 };
 
 function localList(k) { try { return JSON.parse(localGet(k)) || []; } catch { return []; } }
@@ -106,7 +107,9 @@ function connect() {
     const d = JSON.parse(e.data);
     if (!state.version) state.version = d.version;
     else if (d.version && d.version !== state.version) updateReady();
+    const was = state.agents;
     state.agents = new Map(d.agents.map(a => [a.id, a]));
+    for (const id of state.sent) if (sendSettled(was.get(id), state.agents.get(id))) state.sent.delete(id);
     state.sessions = d.sessions;
     state.spaces = d.spaces || [];
     render();
@@ -119,8 +122,8 @@ function connect() {
     if (ev.type === 'spaces') { state.spaces = ev.spaces; return render(); }
     if (ev.type === 'removed') state.agents.delete(ev.id);
     else {
+      if (sendSettled(state.agents.get(ev.agent.id), ev.agent)) state.sent.delete(ev.agent.id);
       state.agents.set(ev.agent.id, ev.agent);
-      if (ev.agent.status === 'working' || ev.agent.status === 'blocked') state.sent.delete(ev.agent.id);
     }
     render();
     if (state.openId && (ev.agent?.id === state.openId || ev.id === state.openId)) refreshDetailSoon();
@@ -188,12 +191,13 @@ function notSent(e) {
 // Your message shows in the conversation the moment you send it. If it still isn't
 // in the transcript after 20s and Claude never started working, it was lost on the
 // way (say into a menu Whistle couldn't see), so say so rather than just dropping it.
-function showPending(id, text) {
-  state.pending = { id, text, at: Date.now() };
+// `sent` is what really goes out, when that isn't what to show (screenshots add their paths).
+function showPending(id, text, sent = text) {
+  const p = state.pending = { id, text, sent, after: state.agents.get(id)?.endedAt ?? null, at: Date.now() };
   setTimeout(() => {
-    if (state.pending?.text !== text || Date.now() - state.pending.at < 20_000) return;
+    if (state.pending !== p) return;
     state.pending = null;
-    const seen = state.openId === id && state.detail?.transcript?.turns?.some(x => x.prompt?.trim() === text.trim());
+    const seen = state.openId === id && hasLanded(p, state.detail?.transcript?.turns);
     if (state.openId === id && !seen && state.agents.get(id)?.status !== 'working') toast("That message never reached Claude. Check its tab in herdr.");
     render();
   }, 20_000);
@@ -845,7 +849,11 @@ function bindSwipes() {
         if (right) right.style.opacity = 0;
         if (left) left.style.opacity = 0;
       }
-      if (dragged) card.addEventListener('click', e => e.stopPropagation(), { capture: true, once: true });
+      if (dragged) { // a mouse clicks right after a drag; a finger doesn't, so don't leave this to eat the next tap
+        const swallow = e => e.stopPropagation();
+        card.addEventListener('click', swallow, { capture: true });
+        setTimeout(() => card.removeEventListener('click', swallow, { capture: true }), 50);
+      }
     };
     card.addEventListener('pointerup', end);
     card.addEventListener('pointercancel', end);
@@ -883,7 +891,7 @@ async function loadDetail(opts) {
   }
 }
 
-function stripHtml(turn, i) {
+function stripHtml(turn) {
   if (!turn.steps.length) return '';
   const files = Object.entries(turn.files);
   const bad = turn.steps.filter(s => s.ok === false).length;
@@ -893,8 +901,9 @@ function stripHtml(turn, i) {
   if (files.length) sum.push(`${files.length} file${files.length === 1 ? '' : 's'}`);
   if (bad) sum.push(`${bad} failed`);
   if (running) sum.push('running');
+  const open = state.openStrips.has(String(turn.at)); // a working agent redraws all the time; keep it open
   const items = turn.steps.map(s => `<li class="${s.ok === false ? 'bad' : ''}">${esc(s.label)}</li>`).join('');
-  return `<div class="strip"><button data-strip="${i}" aria-expanded="false"><span class="ticks">${ticks}</span><span class="sum">${sum.join(' · ')}</span><span aria-hidden="true">▾</span></button><ol hidden>${items}</ol></div>`;
+  return `<div class="strip"><button data-strip="${esc(turn.at)}" aria-expanded="${open}"><span class="ticks">${ticks}</span><span class="sum">${sum.join(' · ')}</span><span aria-hidden="true">▾</span></button><ol${open ? '' : ' hidden'}>${items}</ol></div>`;
 }
 
 function diffHtml(turn) {
@@ -929,7 +938,7 @@ function renderSession() {
     if (hidden > 0) html += `<button class="earlier" data-earlier>${state.showAllTurns ? '' : `Show ${Math.min(hidden, t.turns.length - turns.length)} earlier`}</button>`;
     turns.forEach((turn, i) => {
       const isLast = i === turns.length - 1;
-      html += `<section class="turn"><div class="you">${esc(turn.prompt)}</div>${stripHtml(turn, i)}`;
+      html += `<section class="turn"><div class="you">${esc(turn.prompt)}</div>${stripHtml(turn)}`;
       const blocks = mdBlocks(turn.answer);
       if (blocks.length) html += `<div class="answer">${blocks.map(b => `<${b.tag} data-quote="${esc(b.text)}">${b.html}</${b.tag}>`).join('')}</div>`;
       if (isLast) html += diffHtml(turn);
@@ -939,7 +948,7 @@ function renderSession() {
   }
   const p = state.pending;
   if (p?.id === a.id && d) {
-    if (t?.turns?.some(x => x.prompt?.trim() === p.text.trim())) state.pending = null;
+    if (hasLanded(p, t?.turns)) state.pending = null;
     else html += `<section class="turn"><div class="you pending">${esc(p.text)}</div></section>`;
   }
   if (a.question?.screen) {
@@ -1016,7 +1025,7 @@ function route() {
   const sp = location.hash.match(/^#s=(.+)$/);
   const id = a ? decodeURIComponent(a[1]) : null;
   closeSheet();
-  if (id !== state.openId) { state.detail = id ? state.details.get(id) ?? null : null; state.showAllTurns = false; delete $('#s-scroll').dataset.seen; $('#s-body').innerHTML = ''; }
+  if (id !== state.openId) { state.detail = id ? state.details.get(id) ?? null : null; state.showAllTurns = false; state.openStrips.clear(); delete $('#s-scroll').dataset.seen; $('#s-body').innerHTML = ''; }
   state.openId = id;
   state.spaceId = sp ? decodeURIComponent(sp[1]) : id ? state.agents.get(id)?.spaceId ?? null : null;
   const depth = id ? 2 : sp ? 1 : 0;
@@ -1079,12 +1088,13 @@ function renderBell() {
 async function loadPush() {
   if (push.support !== 'ok') return renderBell();
   try {
-    const { key, subscribed } = await api('/api/push');
+    const { key } = await api('/api/push');
     push.key = key;
     if (Notification.permission === 'granted') pushWorker().catch(() => {});
     const sub = await currentSubscription().catch(() => null);
-    // The Mac forgot this phone (say the push service once refused it): sign it up again.
-    if (sub && !subscribed) await api('/api/push/subscribe', sub.toJSON()).catch(() => {});
+    // The Mac may have forgotten this phone (say the push service once refused it), and can only
+    // tell us about your phones together, so sign this one up again every time.
+    if (sub) await api('/api/push/subscribe', sub.toJSON()).catch(() => {});
     push.on = !!sub;
     setBadge();
     sayVisible(!document.hidden);
@@ -1191,6 +1201,7 @@ document.addEventListener('click', e => {
     const ol = el.nextElementSibling;
     ol.hidden = !ol.hidden;
     el.setAttribute('aria-expanded', String(!ol.hidden));
+    state.openStrips[ol.hidden ? 'delete' : 'add'](el.dataset.strip);
   } else if (el.dataset.earlier !== undefined) { state.showAllTurns = true; renderSession(); }
   else if (el.closest('.answer') && !e.target.closest('a')) openSheet(el);
 });
@@ -1265,8 +1276,10 @@ draft.addEventListener('paste', e => {
   attach(imgs);
 });
 
+let uploading = false; // screenshots stay attached until they're up, so a second tap would send them twice
 $('#composer').addEventListener('submit', async e => {
   e.preventDefault();
+  if (uploading) return toast('Still sending the last one…');
   const typed = draft.value.trim();
   if ((!typed && !attached.length) || !state.openId) return;
   const before = draft.value;
@@ -1283,6 +1296,7 @@ $('#composer').addEventListener('submit', async e => {
   try {
     let text = typed;
     if (attached.length) {
+      uploading = true;
       renderAttached(true);
       text = withImages(typed, await Promise.all(attached.map(a => upload(a.blob))));
     }
@@ -1290,7 +1304,7 @@ $('#composer').addEventListener('submit', async e => {
       await api(`/api/agents/${encodeURIComponent(id)}/queue`, { text });
       if (!optimistic) toast('Queued. It sends when this turn finishes.');
     } else {
-      if (!optimistic) showPending(id, typed || 'Screenshot');
+      if (!optimistic) { showPending(id, typed || 'Screenshot', text); render(); }
       await api(`/api/agents/${encodeURIComponent(id)}/prompt`, { text });
       state.sent.add(id);
       if (!optimistic) toast('Sent');
@@ -1304,7 +1318,7 @@ $('#composer').addEventListener('submit', async e => {
     grow(draft);
     renderAttached();
     toast(notSent(err));
-  }
+  } finally { uploading = false; }
 });
 
 // ---------- hold to talk ----------
@@ -1317,7 +1331,9 @@ $('#rec-go').onclick = () => talking?.finish('send', false);
 $('#rec-think').onclick = () => talking?.finish('send', true);
 $('#rec-x').onclick = () => talking?.finish('cancel');
 
-function holdToTalk(btn, onText) {
+// `where` is what's open when you start talking: transcribing takes a while and you may have moved on.
+function holdToTalk(btn, onText, where = () => null) {
+  let from = null;
   let pressing = false, free = false, busy = false, rec = null, stream = null, chunks = [], t0 = 0, down = 0, x0 = 0, y0 = 0, tick = null, lock = null;
   const panel = $('#rec');
   const me = { finish: (outcome, think) => finish(outcome, think) };
@@ -1373,7 +1389,7 @@ function holdToTalk(btn, onText) {
         if (!res.ok) throw new Error(data.error?.message || `HTTP ${res.status}`);
         reset();
         if (!data.text) toast("Didn't catch that. Try again a little closer.");
-        else await onText(data.text, { think });
+        else await onText(data.text, { think, from });
       } catch (err) {
         reset();
         toast(`Not transcribed: ${err.message}`, null, 5000);
@@ -1389,6 +1405,7 @@ function holdToTalk(btn, onText) {
     if (pressing || busy || rec || talking) return;
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return toast('This browser cannot record audio.');
     talking = me;
+    from = where();
     pressing = true;
     down = t0 = Date.now();
     x0 = e.clientX; y0 = e.clientY;
@@ -1430,18 +1447,25 @@ function holdToTalk(btn, onText) {
 // On the home screen: Haiku picks the space, folder or repo; the card confirms it.
 holdToTalk($('#home-mic'), (text, { think }) => routeSheet(text, { think }));
 // In a space: what you said starts a new agent there.
-holdToTalk($('#sp-mic'), (spoken, { think }) => {
+holdToTalk($('#sp-mic'), (spoken, { think, from }) => {
   const heard = spokenIntent(spoken), t = think ?? heard.think;
-  startAgent(state.spaceId, t ? 'Brainstorm' : '', t ? brainstormPrompt(heard.text) : heard.text, undefined, { plan: t }).catch(() => {});
-});
+  startAgent(from, t ? 'Brainstorm' : '', t ? brainstormPrompt(heard.text) : heard.text, undefined, { plan: t }).catch(() => {});
+}, () => state.spaceId);
 // In an agent: it goes in the composer after anything typed, and sends (or queues).
-holdToTalk($('#mic'), (spoken, { think }) => {
+holdToTalk($('#mic'), (spoken, { think, from }) => {
   const heard = spokenIntent(spoken);
+  if (state.openId !== from) { // you left while it transcribed: send it where you said it, not to what's open now
+    const text = think ?? heard.think ? brainstormPrompt(heard.text) : heard.text;
+    const a = state.agents.get(from);
+    if (a?.status !== 'working') return act(from, { text });
+    return api(`/api/agents/${encodeURIComponent(from)}/queue`, { text })
+      .then(() => toast(`Queued for ${a.project || 'agent'}`), err => toast(notSent(err)));
+  }
   draft.value = spokenDraft(draft.value, heard.text);
   if (think ?? heard.think) draft.value = brainstormPrompt(draft.value);
   grow(draft);
   $('#composer').requestSubmit();
-});
+}, () => state.openId);
 
 setInterval(() => { if (!state.openId) render(); }, 30_000); // keep "5m ago" fresh
 connect();

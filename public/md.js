@@ -17,16 +17,37 @@ function autolink(s) {
 }
 
 // Code spans and [text](url) links are left alone; bare URLs are linked in the text between them.
+// Code sits out the bold pass behind a placeholder, so `**kwargs` keeps its asterisks.
 export function inline(s) {
+  const code = [];
   return esc(s).split(/(`[^`]+`|\[[^\]]+\]\([^)\s]+\))/).map((part, i) => {
     if (i % 2 === 0) return autolink(part);
-    if (part.startsWith('`')) return `<code>${part.slice(1, -1)}</code>`;
+    if (part.startsWith('`')) return `\u0000${code.push(part.slice(1, -1)) - 1}\u0000`;
     const [, t, u] = part.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
     return /^https?:\/\//.test(u) ? link(u, t) : t;
-  }).join('').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  }).join('').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    // eslint-disable-next-line no-control-regex
+    .replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${code[i]}</code>`);
 }
 
 const quoteRe = /^\s*> ?/;
+const fenceRe = /^\s*```/;
+const listRe = /^(\s*)(?:[-*]|(\d+)[.)])\s+(.*)/;
+
+// Items indented past the first one nest under the item before them. A numbered list
+// starts where Claude started it, since a paragraph between items splits it in two.
+function listHtml(items) {
+  let html = '';
+  for (let i = 0; i < items.length;) {
+    const { n, text } = items[i];
+    const start = i === 0 && n !== undefined && Number(n) !== 1 ? ` value="${Number(n)}"` : '';
+    const sub = [];
+    for (i++; i < items.length && items[i].indent > items[0].indent; i++) sub.push(items[i]);
+    const tag = sub[0]?.n !== undefined ? 'ol' : 'ul';
+    html += `<li${start}>${inline(text)}${sub.length ? `<${tag}>${listHtml(sub)}</${tag}>` : ''}</li>`;
+  }
+  return html;
+}
 
 // A table row's cells, split on pipes that aren't escaped as \|.
 const cells = row => row.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '')
@@ -42,9 +63,10 @@ export function mdBlocks(text) {
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
-    if (line.startsWith('```')) {
+    if (fenceRe.test(line)) {
       const body = [];
-      for (i++; i < lines.length && !lines[i].startsWith('```'); i++) body.push(lines[i]);
+      const indent = new RegExp(`^\\s{0,${line.search(/\S/)}}`); // a fence inside a list item is indented with it
+      for (i++; i < lines.length && !fenceRe.test(lines[i]); i++) body.push(lines[i].replace(indent, ''));
       i++;
       out.push({ tag: 'pre', html: esc(body.join('\n')), text: body.join('\n') });
       continue;
@@ -73,16 +95,17 @@ export function mdBlocks(text) {
     }
     const h = line.match(/^#{1,6}\s+(.*)/);
     if (h) { out.push({ tag: 'h3', html: inline(h[1]), text: plain(h[1]) }); i++; continue; }
-    const listRe = /^\s*([-*]|\d+[.)])\s+(.*)/;
     if (listRe.test(line)) {
-      const ordered = /^\s*\d/.test(line);
       const items = [];
-      for (; i < lines.length && listRe.test(lines[i]); i++) items.push(lines[i].match(listRe)[2]);
-      out.push({ tag: ordered ? 'ol' : 'ul', html: items.map(t => `<li>${inline(t)}</li>`).join(''), text: items.map(plain).join('\n') });
+      for (; i < lines.length && listRe.test(lines[i]); i++) {
+        const [, pad, n, text] = lines[i].match(listRe);
+        items.push({ indent: pad.length, n, text });
+      }
+      out.push({ tag: items[0].n !== undefined ? 'ol' : 'ul', html: listHtml(items), text: items.map(x => plain(x.text)).join('\n') });
       continue;
     }
     const para = [];
-    for (; i < lines.length && lines[i].trim() && !lines[i].startsWith('```') && !listRe.test(lines[i]) && !quoteRe.test(lines[i]) && !/^#{1,6}\s/.test(lines[i]) && !isTable(lines, i); i++) para.push(lines[i].trim());
+    for (; i < lines.length && lines[i].trim() && !fenceRe.test(lines[i]) && !listRe.test(lines[i]) && !quoteRe.test(lines[i]) && !/^#{1,6}\s/.test(lines[i]) && !isTable(lines, i); i++) para.push(lines[i].trim());
     out.push({ tag: 'p', html: inline(para.join(' ')), text: plain(para.join(' ')) });
   }
   return out;

@@ -128,3 +128,14 @@ test('describes common tools in plain words', () => {
   assert.equal(describeStep('Agent', { description: 'Explore repo' }), 'Agent: Explore repo');
   assert.equal(describeStep('Mystery', {}), 'Mystery');
 });
+
+test('interrupting Claude does not start a turn of its own', () => {
+  for (const note of ['[Request interrupted by user]', '[Request interrupted by user for tool use]']) {
+    const t = parseTranscript([
+      { type: 'user', timestamp: '2026-01-01T00:00:01Z', message: { content: 'fix it' } },
+      { type: 'assistant', timestamp: '2026-01-01T00:00:02Z', message: { content: [{ type: 'text', text: 'On it' }] } },
+      { type: 'user', timestamp: '2026-01-01T00:00:03Z', message: { content: [{ type: 'text', text: note }] } },
+    ]);
+    assert.deepEqual(t.turns.map(x => [x.prompt, x.answer, x.endedAt]), [['fix it', 'On it', '2026-01-01T00:00:03Z']]);
+  }
+});

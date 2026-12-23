@@ -45,6 +45,7 @@ function promptOf(entry) {
     text = c.map(b => (b.type === 'text' ? b.text : b.type === 'image' ? '[image]' : '')).filter(Boolean).join(' ');
   } else return '';
   text = text.trim();
+  if (/^\[Request interrupted by user[^\]]*\]$/.test(text)) return ''; // Stop, not something you said
   const cmd = text.match(/<command-name>([^<]*)<\/command-name>/);
   if (cmd) {
     const name = cmd[1].trim();

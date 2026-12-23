@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces } from '../public/herd.js';
+import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled } from '../public/herd.js';
 
 const NOW = Date.parse('2026-11-08T20:00:00Z');
 const ago = h => new Date(NOW - h * 3600e3).toISOString();
@@ -129,4 +129,27 @@ test('a space whose only news is more than a day old stays quiet', () => {
 test('the app icon badge counts agents asking, in every session', () => {
   assert.equal(badgeCount([ag('a', 'blocked', 1), ag('b', 'done', 1), { ...ag('c', 'blocked', 2), session: 'work' }]), 2);
   assert.equal(badgeCount([]), 0);
+});
+
+test('a sent message has landed only once a turn newer than the send has it', () => {
+  const old = { prompt: 'yes', at: '2026-01-01T00:00:01Z' };
+  const p = { text: 'yes', after: '2026-01-01T00:00:05Z' };
+  assert.equal(hasLanded(p, [old]), false); // the last time you said yes
+  assert.equal(hasLanded(p, [old, { prompt: 'yes ', at: '2026-01-01T00:00:09Z' }]), true);
+  assert.equal(hasLanded({ text: 'yes', after: null }, [old]), true); // a new agent
+  assert.equal(hasLanded(p, undefined), false);
+});
+
+test('a screenshot message lands by what was really sent, not what is shown', () => {
+  const p = { text: 'Screenshot', sent: 'Look at this screenshot.\n\n[Image: /x.png]', after: null };
+  assert.equal(hasLanded(p, [{ prompt: 'Look at this screenshot.\n\n[Image: /x.png]', at: '2026-01-01T00:00:09Z' }]), true);
+});
+
+test('an agent we sent to is settled once it moves, even if we missed it working', () => {
+  const was = { status: 'done', endedAt: 'a' };
+  assert.equal(sendSettled(was, { ...was }), false);
+  assert.equal(sendSettled(was, { ...was, status: 'working' }), true);
+  assert.equal(sendSettled(was, { ...was, endedAt: 'b' }), true); // worked and finished while the phone was locked
+  assert.equal(sendSettled({ status: 'blocked', endedAt: 'a' }, was), true); // dismissed its question
+  assert.equal(sendSettled(was, undefined), true);
 });

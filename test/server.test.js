@@ -1,5 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { EventEmitter } from 'node:events';
 import { createServer, exposureError } from '../src/server.js';
 import { HerdrError } from '../src/herdr.js';
@@ -379,4 +380,19 @@ test('push: the key, subscribe, presence, a test push, unsubscribe; 503 when pus
   const off = await fetch(base + '/api/push');
   assert.equal(off.status, 503);
   assert.equal((await off.json()).error.code, 'push_off');
+});
+
+test('a URL that does not parse gets a 400 instead of taking the server down', async () => {
+  const s = createServer({ hub: new FakeHub(), log() {} });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const get = p => new Promise((resolve, reject) => {
+    http.get({ host: '127.0.0.1', port: s.address().port, path: p, agent: false, timeout: 1000 }, res => { res.resume(); resolve(res.statusCode); })
+      .on('timeout', function () { this.destroy(new Error('no reply')); }).on('error', reject);
+  });
+  try {
+    assert.equal(await get('//'), 400);
+    assert.equal(await get('/%'), 400);
+    assert.equal(await get('/api/agents/%E0'), 400);
+    assert.equal(await get('/'), 200);
+  } finally { s.closeAllConnections(); s.close(); }
 });

@@ -62,7 +62,8 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
     if (allowedUsers.length && !allowedUsers.includes(req.headers['tailscale-user-login'])) {
       return fail(res, 403, 'forbidden', 'This tailnet user is not allowed.');
     }
-    const url = new URL(req.url, 'http://x');
+    let url;
+    try { url = new URL(req.url, 'http://x'); decodeURIComponent(url.pathname); } catch { return fail(res, 400, 'bad_url', 'That URL does not parse.'); }
     const parts = url.pathname.split('/').filter(Boolean);
     try {
       if (parts[0] !== 'api') return serveStatic(url.pathname, res);
@@ -85,8 +86,9 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
         if (req.method === 'POST' && parts.length === 3) {
           const body = await readJson(req);
           if (parts[2] === 'subscribe') {
-            try { notifier.subscribe(user, body); } catch (e) { return fail(res, 400, 'bad_subscription', e.message); }
-            log(`${user || 'local'} turned notifications on`);
+            let isNew;
+            try { isNew = notifier.subscribe(user, body); } catch (e) { return fail(res, 400, 'bad_subscription', e.message); }
+            if (isNew) log(`${user || 'local'} turned notifications on`);
             return send(res, 201, { ok: true });
           }
           if (parts[2] === 'unsubscribe') { notifier.unsubscribe(String(body.endpoint || '')); return send(res, 200, { ok: true }); }

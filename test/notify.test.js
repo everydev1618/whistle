@@ -110,3 +110,11 @@ test('each push carries how many agents are asking, for the app icon badge', asy
   await n.observe({ type: 'changed', agent: ag('done') });
   assert.equal(sent.at(-1)[1].badge, 0);
 });
+
+test('subscribing says whether the phone is new, so signing up again is quiet', () => {
+  const n = new Notifier({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'whistle-')), 'push.json'), keys: {}, subject: 'x' });
+  const sub = { endpoint: 'https://push.example/again', keys: { p256dh: 'p', auth: 'a' } };
+  assert.equal(n.subscribe('me', sub), true);
+  assert.equal(n.subscribe('me', sub), false);
+  assert.equal(n.count('me'), 1);
+});

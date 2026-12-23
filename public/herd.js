@@ -73,3 +73,16 @@ export function arrangeSpaces(tiles, hiddenIds = [], now = Date.now()) {
     hidden: tiles.filter(t => hide.has(t.space.id)),
   };
 }
+
+// Whether a message you sent is in the conversation yet. `after` is when the agent's
+// last turn ended as you sent it (the Mac's clock), so an older "yes" doesn't count
+// for a new one. `sent` is the text that went out when it isn't what's shown.
+export const hasLanded = (pending, turns) => {
+  const text = (pending.sent ?? pending.text).trim();
+  return !!turns?.some(t => t.prompt?.trim() === text && (!pending.after || t.at > pending.after));
+};
+
+// Whether an agent you sent something to has moved since. Seeing it working isn't
+// enough to go by: a quick turn, or a locked phone, misses that altogether.
+export const sendSettled = (was, now) => !now || now.status === 'working' || now.status === 'blocked'
+  || was?.status !== now.status || was?.endedAt !== now.endedAt;

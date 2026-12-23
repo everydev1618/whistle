@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mdBlocks } from '../public/md.js';
+import { inline, mdBlocks } from '../public/md.js';
 
 test('splits an answer into blocks: paragraphs, lists, code, headings', () => {
   const blocks = mdBlocks('First **bold** and `code`.\n\n- one\n- two\n\n```js\nconst a = 1;\n```\n\n## Next\n\n1. a\n2. b');
@@ -77,4 +77,28 @@ test('URLs already in a markdown link or in code stay as they are', () => {
 
 test('bold can wrap code', () => {
   assert.equal(mdBlocks('**use `x` here**')[0].html, '<strong>use <code>x</code> here</strong>');
+});
+
+test('asterisks inside code spans are not bold', () => {
+  assert.equal(inline('Takes `**args` and `**kwargs`'), 'Takes <code>**args</code> and <code>**kwargs</code>');
+  assert.equal(inline('**run `npm i` now**'), '<strong>run <code>npm i</code> now</strong>');
+});
+
+test('a numbered list picked up after a paragraph keeps its numbers', () => {
+  const [one, , two] = mdBlocks('1. one\n\n   detail\n\n2. two\n3. three');
+  assert.equal(one.html, '<li>one</li>');
+  assert.equal(two.html, '<li value="2">two</li><li>three</li>');
+});
+
+test('indented bullets nest under their item instead of taking a number', () => {
+  const [b, ...rest] = mdBlocks('1. one\n   - sub a\n   - sub b\n2. two');
+  assert.equal(rest.length, 0);
+  assert.equal(b.tag, 'ol');
+  assert.equal(b.html, '<li>one<ul><li>sub a</li><li>sub b</li></ul></li><li>two</li>');
+});
+
+test('a code fence indented under a list item is still a code block', () => {
+  const [, pre] = mdBlocks('1. run\n   ```sh\n   npm i\n     --save\n   ```');
+  assert.equal(pre.tag, 'pre');
+  assert.equal(pre.text, 'npm i\n  --save');
 });

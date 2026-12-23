@@ -51,11 +51,15 @@ export class Notifier {
 
   count(user) { return [...this.#subs.values()].filter(s => s.user === user).length; }
 
+  // Returns false when this phone was already signed up just like this (it says so on every load).
   subscribe(user, sub) {
     if (typeof sub?.endpoint !== 'string' || !sub.endpoint.startsWith('https://')) throw new Error('push endpoint must be https');
     if (typeof sub.keys?.p256dh !== 'string' || typeof sub.keys?.auth !== 'string') throw new Error('push subscription keys are missing');
-    this.#subs.set(sub.endpoint, { user, sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } } });
+    const entry = { user, sub: { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } } };
+    if (JSON.stringify(this.#subs.get(sub.endpoint)) === JSON.stringify(entry)) return false;
+    this.#subs.set(sub.endpoint, entry);
     this.#save();
+    return true;
   }
 
   unsubscribe(endpoint) {
