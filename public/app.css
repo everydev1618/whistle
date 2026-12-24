@@ -196,6 +196,25 @@ code { font-family: var(--f-mono); font-size: .86em }
 .diff .h .a { color: var(--add-ink) } .diff .h .d { color: var(--del-ink) }
 .diff pre { margin: 0; padding: 6px 0; overflow-x: auto; line-height: 1.55 }
 .diff pre div { padding: 0 10px; white-space: pre; min-height: 1.55em }
+.diff .k { color: var(--muted); background: var(--idle-soft); font-size: 10.5px }
+/* changes page */
+.chcard { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; margin-top: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); padding: 11px 12px; text-align: left }
+.chcard small { display: block; color: var(--muted); font-size: 12px }
+.chcard .n, .file .n { flex: none; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums }
+.chcard .a, .chsum .a, .file .a { color: var(--add-ink) } .chcard .d, .chsum .d, .file .d { color: var(--del-ink) }
+#ch-body { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); padding: 4px 0 16px }
+.chsum b { display: block; font-size: 17px } .chsum > span { color: var(--muted); font-size: 13px }
+.commits { margin: 0; padding: 0; list-style: none; font-size: 13.5px; display: grid; gap: 3px }
+.commits code { color: var(--muted) }
+.why { margin: 0; color: var(--muted); font-size: 13px } .file .why { padding: 10px; font-family: var(--f-ui) }
+.diff.file button.h { width: 100%; align-items: center; min-height: 48px; border: 0; background: none; text-align: left }
+.diff.file button.h:active { transform: none }
+.diff.file button.h[aria-expanded="true"] { border-bottom: 1px solid var(--line) }
+.file .fn { min-width: 0; overflow-wrap: anywhere } .file .fn small { display: block; color: var(--muted); font-weight: 400; font-size: 11.5px }
+.file .fn em { font-style: normal; font-weight: 500; font-size: 11.5px; color: var(--muted) }
+.file pre code { display: inline-block; min-width: 100%; font-size: inherit }
+.file pre i { display: inline-block; min-width: 4ch; margin-right: 1ch; text-align: right; font-style: normal; opacity: .5; user-select: none; -webkit-user-select: none }
+.pushbtn { width: 100%; text-align: center; min-height: 48px; font-size: 16px }
 .diff .p { background: var(--add); color: var(--add-ink) } .diff .m { background: var(--del); color: var(--del-ink) }
 .ask { margin-top: 16px; border: 1.5px solid var(--blocked); border-radius: 18px; padding: 14px; display: grid; gap: 10px; background: var(--blocked-soft) }
 .ask .ctx { font-size: 12px; color: var(--blocked); font-weight: 700; text-transform: uppercase; letter-spacing: .06em }

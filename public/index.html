@@ -67,6 +67,15 @@
     </footer>
   </main>
 
+  <main id="changes" class="view" hidden>
+    <header class="nav">
+      <button class="back" id="ch-back" aria-label="Back to the conversation">‹ Back</button>
+      <div class="ttl"><b>Changes</b><span id="ch-sub"></span></div>
+    </header>
+    <div class="scroll" id="ch-scroll"><div id="ch-body"></div></div>
+    <footer class="talk" id="ch-foot" hidden><button class="chip primary pushbtn" id="ch-push"></button></footer>
+  </main>
+
   <div id="rec" class="rec" hidden role="status" aria-live="polite"><i></i><b id="rec-t">Listening…</b><span id="rec-s">Slide away to cancel</span><div class="rec-acts" id="rec-acts" hidden><button type="button" id="rec-x">Cancel</button><button type="button" id="rec-think">Think it through</button><button type="button" id="rec-go">Do it</button></div></div>
   <div id="toast" class="toast" hidden></div>
   <div id="ptr" class="ptr" hidden>Pull to refresh</div>

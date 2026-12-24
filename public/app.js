@@ -1,5 +1,6 @@
 import { mdBlocks } from './md.js';
 import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled } from './herd.js';
+import { patchRows, changesLine, pushButton } from './diff.js';
 import { withImages } from './attach.js';
 import { browserSupport, currentSubscription, enable as enablePush, disable as disablePush, worker as pushWorker } from './push.js';
 import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, spokenIntent, AUTO_GO_MS, CANCEL_PX } from './voice.js';
@@ -24,6 +25,9 @@ const state = {
   showHidden: false,
   details: new Map(),  // agentId -> last detail, so reopening an agent paints at once
   pending: null,       // { id, text, sent, after, at } a message sent but not yet in the transcript
+  changes: new Map(),  // agentId -> what a push would send, as last read from git
+  reviewId: null,      // the agent whose changes page is open
+  review: null,        // that page: { c, open: Set of paths, patches: Map, error }
   openStrips: new Set(), // turns whose step list is open, by when they started
 };
 
@@ -116,6 +120,7 @@ function connect() {
     // A snapshot comes on every (re)connect, and iOS drops the stream while the phone
     // is locked, so the open conversation may have missed whole answers meanwhile.
     if (state.openId) refreshDetailSoon();
+    if (state.reviewId) loadReview();
   });
   es.addEventListener('change', e => {
     const ev = JSON.parse(e.data);
@@ -886,6 +891,7 @@ async function loadDetail(opts) {
     if (state.openId !== id || seq !== detailSeq) return; // a newer load is on its way
     state.detail = d;
     renderSession();
+    loadChanges(id);
   } catch (e) {
     if (e.status === 404) { toast('That agent is gone.'); location.hash = state.spaceId ? `s=${encodeURIComponent(state.spaceId)}` : ''; }
   }
@@ -912,6 +918,132 @@ function diffHtml(turn) {
     const rows = [...s.diff.removed.map(l => `<div class="m">-${esc(l)}</div>`), ...s.diff.added.map(l => `<div class="p">+${esc(l)}</div>`)].join('');
     return `<div class="diff"><div class="h"><span>${esc(base(s.diff.file))}</span><span><span class="a">+${f.added}</span> <span class="d">−${f.removed}</span></span></div><pre>${rows}</pre></div>`;
   }).join('');
+}
+
+// ---------- changes ----------
+const changesUrl = id => `/api/agents/${encodeURIComponent(id)}/changes`;
+
+// Read git when a conversation opens and when a turn ends, not on every step of a working agent.
+const changesAt = new Map(); // agentId -> the state they were last read in
+function loadChanges(id) {
+  const a = state.agents.get(id);
+  if (!a) return;
+  const key = `${a.status}|${a.status === 'working' ? '' : a.endedAt}`;
+  if (changesAt.get(id) === key) return;
+  changesAt.set(id, key);
+  api(changesUrl(id)).then(c => {
+    state.changes.set(id, c);
+    if (state.openId === id) renderSession();
+  }).catch(() => changesAt.delete(id));
+}
+
+function changesCard(id) {
+  const l = changesLine(state.changes.get(id));
+  if (!l) return '';
+  return `<button class="chcard" data-review="${esc(id)}"><span><b>Review changes</b><small>${esc(l.note)}</small></span><span class="n">${l.files} <span class="a">+${l.added}</span> <span class="d">−${l.removed}</span> ›</span></button>`;
+}
+
+let reviewSeq = 0;
+async function loadReview() {
+  const id = state.reviewId, r = state.review, seq = ++reviewSeq;
+  if (!id || !r) return;
+  try {
+    const c = await api(changesUrl(id));
+    if (state.review !== r || seq !== reviewSeq) return;
+    if (r.c && c.rev !== r.c.rev) r.patches.clear();
+    r.c = c;
+    r.error = null;
+    state.changes.set(id, c);
+    for (const f of r.open) loadPatch(f);
+  } catch (e) {
+    if (state.review !== r || seq !== reviewSeq) return;
+    r.error = e.message;
+  }
+  renderReview();
+}
+
+async function loadPatch(file) {
+  const r = state.review, patches = r.patches, rev = r.c?.rev;
+  if (patches.has(file)) return;
+  patches.set(file, null); // loading
+  let p;
+  try { p = await api(`${changesUrl(state.reviewId)}?file=${encodeURIComponent(file)}`); } catch (e) { p = { error: e.message }; }
+  if (state.review !== r || r.c?.rev !== rev) return;
+  patches.set(file, p);
+  renderReview();
+}
+
+const STATUS_WORD = { A: 'new', '?': 'new', D: 'deleted', R: 'renamed', C: 'copied', U: 'conflict', T: 'type changed' };
+
+function patchHtml(f, p) {
+  if (!p) return '<p class="why">Loading…</p>';
+  if (p.error) return `<p class="why">${esc(p.error)}</p>`;
+  if (p.binary) return '<p class="why">Not a text file.</p>';
+  const rows = patchRows(p.patch);
+  if (!rows.length) return `<p class="why">${f.from ? `Moved from ${esc(f.from)}, nothing else changed.` : 'No lines to show.'}</p>`;
+  const cls = { add: 'p', del: 'm', hunk: 'k', same: '' }, sign = { add: '+', del: '-', same: ' ' };
+  return `<pre><code>${rows.map(r => (r.kind === 'hunk'
+    ? `<div class="k">line ${r.n}${r.text ? ` · ${esc(r.text)}` : ''}</div>`
+    : `<div class="${cls[r.kind]}"><i>${r.n}</i>${sign[r.kind]}${esc(r.text)}</div>`)).join('')}</code></pre>${p.truncated ? '<p class="why">Cut here: this file has too many changes to show on the phone.</p>' : ''}`;
+}
+
+function renderReview() {
+  const r = state.review, id = state.reviewId;
+  if (!r) return;
+  const a = state.agents.get(id), c = r.c;
+  $('#ch-sub').textContent = c?.repo ? `${c.name} · ${c.branch || 'no branch'}` : a?.project || '';
+  let html = '';
+  if (r.error) html = `<p class="notx">${esc(r.error)}</p>`;
+  else if (!c) html = '<div class="loading" aria-label="Loading"><i></i><i></i><i></i><i></i></div>';
+  else if (!c.repo) html = "<p class=\"notx\">This agent's folder isn't a git repo.</p>";
+  else if (!changesLine(c)) html = `<p class="notx">${c.remote ? 'Nothing to push. Everything is committed and on the remote.' : 'Everything is committed. This repo has no remote.'}</p>`;
+  else {
+    const l = changesLine(c);
+    html = `<div class="chsum"><b>${l.files} <span class="a">+${l.added}</span> <span class="d">−${l.removed}</span></b><span>${esc(l.note)}</span></div>`;
+    const others = [...state.agents.values()].filter(x => x.id !== id && x.cwd && x.cwd === a?.cwd).length;
+    if (others) html += `<p class="why">${others === 1 ? 'Another agent works' : `${others} other agents work`} in this folder, so some of this may be theirs.</p>`;
+    if (c.commits.length) html += `<ul class="commits">${c.commits.map(x => `<li><code>${esc(x.hash)}</code> ${esc(x.subject)}</li>`).join('')}</ul>`;
+    html += c.files.map(f => {
+      const open = r.open.has(f.path), cut = f.path.lastIndexOf('/') + 1, word = STATUS_WORD[f.status];
+      return `<div class="diff file"><button class="h" data-file="${esc(f.path)}" aria-expanded="${open}"><span class="fn"><b>${esc(f.path.slice(cut))}</b>${word ? ` <em>${word}</em>` : ''}${cut ? `<small>${esc(f.path.slice(0, cut))}</small>` : ''}</span><span class="n">${f.binary ? 'binary' : `<span class="a">+${f.added}</span> <span class="d">−${f.removed}</span>`}</span></button>${open ? patchHtml(f, r.patches.get(f.path)) : ''}</div>`;
+    }).join('');
+    if (c.more) html += `<p class="why">And ${c.more} more files. See the rest on the Mac.</p>`;
+  }
+  // Keep long lines scrolled sideways where they were when a file further down loads.
+  const across = new Map([...document.querySelectorAll('#ch-body .file')].map(n => [$('.h', n).dataset.file, $('pre', n)?.scrollLeft || 0]));
+  $('#ch-body').innerHTML = html;
+  for (const n of document.querySelectorAll('#ch-body .file')) { const x = across.get($('.h', n).dataset.file), pre = $('pre', n); if (x && pre) pre.scrollLeft = x; }
+  renderPush();
+}
+
+// Its own function: agents change all the time, and redrawing long diffs for that would be slow.
+function renderPush() {
+  const r = state.review;
+  if (!r) return;
+  const b = r.error ? null : pushButton(r.c, state.agents.get(state.reviewId), r.c?.push || 'push it');
+  $('#ch-foot').hidden = !b;
+  if (b) { $('#ch-push').textContent = r.sending ? 'Checking…' : b.label; $('#ch-push').disabled = !b.how || !!r.sending; }
+}
+
+// Send the push only if what's there is still what you were looking at.
+async function pushReviewed() {
+  const r = state.review, id = state.reviewId;
+  if (!r?.c || r.sending) return;
+  r.sending = true;
+  renderReview();
+  let now;
+  try { now = await api(changesUrl(id)); } catch (e) { r.sending = false; renderReview(); return toast(`Not sent: ${e.message}`); }
+  r.sending = false;
+  if (state.review !== r) return; // you left the page
+  if (now.rev !== r.c.rev) {
+    toast('Not sent: something changed since you looked. Here it is now.', null, 5000);
+    return loadReview();
+  }
+  const b = pushButton(now, state.agents.get(id), now.push);
+  if (!b?.how) return renderReview();
+  location.hash = `a=${encodeURIComponent(id)}`;
+  if (b.how === 'prompt') return act(id, { text: now.push });
+  try { await api(`/api/agents/${encodeURIComponent(id)}/queue`, { text: now.push }); toast(`Queued: ${now.push}`); } catch (e) { toast(notSent(e)); }
 }
 
 function renderSession() {
@@ -944,6 +1076,7 @@ function renderSession() {
       if (isLast) html += diffHtml(turn);
       html += '</section>';
     });
+    html += changesCard(a.id);
     if (!t.turns.length) html = '<p class="notx">No turns yet.</p>';
   }
   const p = state.pending;
@@ -1023,20 +1156,27 @@ function grow(t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHe
 function route() {
   const a = location.hash.match(/^#a=(.+)$/);
   const sp = location.hash.match(/^#s=(.+)$/);
+  const rv = location.hash.match(/^#d=(.+)$/);
   const id = a ? decodeURIComponent(a[1]) : null;
+  const reviewId = rv ? decodeURIComponent(rv[1]) : null;
   closeSheet();
   if (id !== state.openId) { state.detail = id ? state.details.get(id) ?? null : null; state.showAllTurns = false; state.openStrips.clear(); delete $('#s-scroll').dataset.seen; $('#s-body').innerHTML = ''; }
   state.openId = id;
+  if (reviewId !== state.reviewId) { state.review = reviewId ? { c: null, open: new Set(), patches: new Map(), error: null } : null; $('#ch-scroll').scrollTop = 0; }
+  state.reviewId = reviewId;
   state.spaceId = sp ? decodeURIComponent(sp[1]) : id ? state.agents.get(id)?.spaceId ?? null : null;
-  const depth = id ? 2 : sp ? 1 : 0;
-  const view = ['herd', 'space', 'session'][depth];
+  const depth = reviewId ? 3 : id ? 2 : sp ? 1 : 0;
+  const view = ['herd', 'space', 'session', 'changes'][depth];
   if (lastDepth !== null && depth !== lastDepth) slideIn($(`#${view}`), depth > lastDepth ? 'in-fwd' : 'in-back');
   lastDepth = depth;
-  $('#herd').hidden = !!(id || sp);
+  $('#herd').hidden = !!(id || sp || reviewId);
+  $('#changes').hidden = !reviewId;
   $('#space').hidden = !sp;
   $('#session').hidden = !id;
   render();
+  if (reviewId) renderReview();
   if (id) loadDetail();
+  if (reviewId) loadReview();
 }
 
 let lastDepth = null;
@@ -1049,7 +1189,8 @@ function slideIn(el, cls) {
 
 function render() {
   setBadge();
-  if (state.openId) renderSession();
+  if (state.reviewId) renderPush();
+  else if (state.openId) renderSession();
   else if (location.hash.startsWith('#s=')) renderSpace();
   else renderHerd();
 }
@@ -1179,7 +1320,7 @@ document.addEventListener('contextmenu', e => {
 
 document.addEventListener('click', e => {
   if (pressed && e.target.closest(PRESSABLE)) { pressed = false; return; }
-  const el = e.target.closest('[data-space],[data-act],[data-done],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],.answer > *');
+  const el = e.target.closest('[data-space],[data-act],[data-done],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],[data-review],[data-file],.answer > *');
   if (!el) return;
   if (el.dataset.space) location.hash = `s=${encodeURIComponent(el.dataset.space)}`;
   else if (el.dataset.act) {
@@ -1197,6 +1338,12 @@ document.addEventListener('click', e => {
   else if (el.dataset.clear) clearSession(el.dataset.clear);
   else if (el.dataset.esc) act(el.dataset.esc, { keys: ['esc'], label: 'Esc' });
   else if (el.dataset.keys) act(state.openId, { keys: JSON.parse(el.dataset.keys), label: el.querySelector('b')?.textContent, quiet: 'quiet' in el.dataset });
+  else if (el.dataset.review) location.hash = `d=${encodeURIComponent(el.dataset.review)}`;
+  else if (el.dataset.file !== undefined) {
+    const { open } = state.review, f = el.dataset.file;
+    if (open.has(f)) open.delete(f); else { open.add(f); loadPatch(f); }
+    renderReview();
+  }
   else if (el.dataset.strip !== undefined) {
     const ol = el.nextElementSibling;
     ol.hidden = !ol.hidden;
@@ -1207,6 +1354,8 @@ document.addEventListener('click', e => {
 });
 
 $('#back').onclick = () => { location.hash = spaceHash(state.agents.get(state.openId) || state.detail?.agent); };
+$('#ch-back').onclick = () => { location.hash = `a=${encodeURIComponent(state.reviewId)}`; };
+$('#ch-push').onclick = pushReviewed;
 $('#sp-back').onclick = () => { location.hash = ''; };
 $('#s-ttl').onclick = () => agentMenu(state.openId);
 $('#sp-new').onclick = () => newAgentSheet(state.spaceId);
@@ -1476,6 +1625,7 @@ loadPush();
 pullToRefresh($('#herd-scroll'));
 pullToRefresh($('#sp-scroll'));
 pullToRefresh($('#s-scroll'));
+pullToRefresh($('#ch-scroll'));
 document.addEventListener('visibilitychange', () => {
   sayVisible(!document.hidden);
   if (document.hidden) return;

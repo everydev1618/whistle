@@ -61,6 +61,7 @@ per pane, so Whistle polls `agent.list` on every session every 1.5s and diffs.
 | `GET /api/agents` | all agents and spaces (herdr workspaces) across sessions, plus which sessions are running |
 | `POST /api/spaces/:id/agents` | `{ "label", "prompt" }` → new tab in that space, in its agents' folder, starts Claude, sends the first prompt; `{ "id" }` |
 | `GET /api/agents/:id` | agent + parsed transcript (turns, steps, answer, files, pending question) |
+| `GET /api/agents/:id/changes` | what a push from the agent's folder would send: `{ repo, name, branch, remote, files, more, commits, uncommitted, rev, push }`. With `?file=<path>`, that file's `{ patch, truncated, binary }`; only changed files can be asked for |
 | `POST /api/agents/:id/prompt` | `{ "text": "push it" }` → `agent.prompt` |
 | `POST /api/agents/:id/keys` | `{ "keys": ["esc"] }` → `agent.send_keys` |
 | `PATCH /api/agents/:id` | `{ "name" }` → `pane.rename`; the pane label is shown in place of Claude's title. An empty name clears it |
@@ -96,6 +97,19 @@ Three layers, merged in this order (max 4, no repeats):
 
 In the session view a model button shows the prompt it will send; long-press any button to
 edit its text before sending.
+
+## Reviewing changes
+
+`src/changes.js` asks git, not the transcript, so files changed by a shell command count too. It
+compares the working tree with where the branch left its upstream (or `origin`'s main branch if it
+has none; the last commit if there's no remote) and adds untracked files that aren't ignored. It
+never fetches, so "not pushed" means as of the last fetch or push. The list is the whole repo's:
+agents sharing a folder see the same one, and the page says so. It stops at 300 files, and a
+file's patch at 2,000 lines.
+
+`rev` is a fingerprint of the commits and of each file's size and time. **Push it** reads it again and
+sends only if it still matches what's on the page. The agent does the push, so anything it changes
+after that isn't covered.
 
 ## Voice
 

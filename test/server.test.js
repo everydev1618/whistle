@@ -396,3 +396,25 @@ test('a URL that does not parse gets a 400 instead of taking the server down', a
     assert.equal(await get('/'), 200);
   } finally { s.closeAllConnections(); s.close(); }
 });
+
+test('GET /api/agents/:id/changes lists what a push would send, or one file of it', async () => {
+  const asked = [];
+  const changes = {
+    list: async cwd => { asked.push(cwd); return { repo: true, files: [] }; },
+    file: async (cwd, p) => { asked.push([cwd, p]); if (p === 'nope') throw new HerdrError('not_found', 'not changed'); return { patch: '+x' }; },
+  };
+  const h = new FakeHub();
+  h.agents = () => [{ id: 'default/w1:p1', cwd: '/code/proj' }];
+  h.vocab = { push: 'ship it' };
+  const s = createServer({ hub: h, changes, log: () => {} });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${s.address().port}/api/agents/`;
+  const id = encodeURIComponent('default/w1:p1');
+  try {
+    assert.deepEqual(await (await fetch(`${at}${id}/changes`)).json(), { repo: true, files: [], push: 'ship it' });
+    assert.deepEqual(await (await fetch(`${at}${id}/changes?file=${encodeURIComponent('a b&c.txt')}`)).json(), { patch: '+x' });
+    assert.deepEqual(asked, ['/code/proj', ['/code/proj', 'a b&c.txt']]);
+    assert.equal((await fetch(`${at}${id}/changes?file=nope`)).status, 404);
+    assert.equal((await fetch(`${at}gone/changes`)).status, 404);
+  } finally { s.close(); }
+});

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
 import { HerdrError } from './herdr.js';
+import { listChanges, fileChanges } from './changes.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
@@ -57,7 +58,7 @@ async function readJson(req) {
   try { return JSON.parse(body.toString() || '{}'); } catch { throw new HerdrError('bad_json', 'body is not JSON'); }
 }
 
-export function createServer({ hub, folders = null, allowedUsers = [], prefs = null, marks = null, uploads = null, transcriber = null, router = null, notifier = null, version = appVersion(), log = console.log }) {
+export function createServer({ hub, folders = null, allowedUsers = [], prefs = null, marks = null, uploads = null, transcriber = null, router = null, notifier = null, changes = { list: listChanges, file: fileChanges }, version = appVersion(), log = console.log }) {
   return http.createServer(async (req, res) => {
     if (allowedUsers.length && !allowedUsers.includes(req.headers['tailscale-user-login'])) {
       return fail(res, 403, 'forbidden', 'This tailnet user is not allowed.');
@@ -167,6 +168,13 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
         if (req.method === 'GET' && parts.length === 3) {
           const d = await hub.detail(id);
           return d ? send(res, 200, d) : fail(res, 404, 'not_found', `No agent ${id}`);
+        }
+        if (req.method === 'GET' && parts[3] === 'changes' && parts.length === 4) {
+          const agent = hub.agents().find(a => a.id === id);
+          if (!agent) return fail(res, 404, 'not_found', `No agent ${id}`);
+          const file = url.searchParams.get('file');
+          if (file !== null) return send(res, 200, await changes.file(agent.cwd, file));
+          return send(res, 200, { ...await changes.list(agent.cwd), push: hub.vocab?.push ?? 'push it' });
         }
         if (req.method === 'PATCH' && parts.length === 3) {
           const { name } = await readJson(req);
