@@ -149,7 +149,8 @@ on, how long it has been going, and **Stop**. If nothing new comes for a minute,
 - **Questions** show up as buttons. Tap one to answer. When an agent asks several questions at
   once, you'll see each one in turn, then a final Submit. If you can pick several, tap to tick them, then
   Submit. Permission requests and plans show the command, edit or plan above the buttons.
-- **Screenshots:** the picture button attaches images from your phone, and the agent reads them.
+- **Screenshots:** the picture button attaches images from your phone, and the agent reads them. Tap one to see it full size,
+  and tap again to zoom in.
 - **Drafts:** what you type is saved as you go, separately for each agent, even if the phone closes the
   app. Cards show a **Draft** line until you send it. Attached screenshots aren't saved this way.
 - **Review changes** shows everything a push would send: commits not pushed yet, uncommitted edits

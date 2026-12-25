@@ -1079,7 +1079,7 @@ async function loadDetail(opts) {
 // Your message, with the screenshots themselves rather than their paths.
 function youHtml(message, cls = '') {
   const { text, images } = splitImages(message);
-  const shots = images.map((n, i) => `<img src="/api/uploads/${n}" alt="Screenshot ${i + 1}">`).join('');
+  const shots = images.map((n, i) => `<img src="/api/uploads/${n}" data-shot="${n}" role="button" alt="Screenshot ${i + 1}">`).join('');
   return `<div class="you${cls}">${shots ? `<div class="shots">${shots}</div>` : ''}${esc(text)}</div>`;
 }
 // Screenshots are cleared from the Mac after a week. Errors on images don't bubble, so catch them on the way down.
@@ -1534,16 +1534,17 @@ function grow(t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHe
 // A file an agent mentioned, opened over the conversation: pages run as pages, markdown
 // reads as a document, and anything else is a picture or plain text.
 const MAX_SHOWN = 400_000;
-async function openDoc(file) {
+// `shot` is { src, title } for a screenshot you sent or are about to.
+async function openDoc(file, shot = null) {
   closeDoc();
   closeSheet();
   const name = base(file), ext = name.split('.').pop().toLowerCase();
-  const src = '/api/files' + file.split('/').map(encodeURIComponent).join('/');
+  const src = shot?.src ?? '/api/files' + file.split('/').map(encodeURIComponent).join('/');
   const v = Object.assign(document.createElement('div'), { className: 'viewer' });
   v.setAttribute('role', 'dialog');
   v.setAttribute('aria-modal', 'true');
-  v.setAttribute('aria-label', name);
-  v.innerHTML = `<header><div class="ttl"><b>${esc(name)}</b><span>${esc(file.split('/').slice(-4, -1).join('/'))}</span></div><button class="chip" data-share hidden>Share</button><button class="chip" data-x>Close</button></header>
+  v.setAttribute('aria-label', shot?.title ?? name);
+  v.innerHTML = `<header><div class="ttl"><b>${esc(shot?.title ?? name)}</b><span>${esc(file.split('/').slice(-4, -1).join('/'))}</span></div><button class="chip" data-share hidden>Share</button><button class="chip" data-x>Close</button></header>
     <div class="vbody"><div class="loading" aria-label="Loading"><i></i><i></i><i></i><i></i></div></div>`;
   // Taps in here aren't taps on the conversation: no quoting, no copy sheet.
   for (const ev of ['click', 'pointerdown', 'contextmenu']) v.addEventListener(ev, e => e.stopPropagation());
@@ -1571,8 +1572,17 @@ async function openDoc(file) {
     if (blob.type.startsWith('text/html')) frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-forms allow-modals');
     frame.src = src;
     body.replaceChildren(frame);
-  } else if (blob.type.startsWith('image/')) body.innerHTML = `<div class="vpad"><img src="${esc(src)}" alt="${esc(name)}"></div>`;
-  else {
+  } else if (blob.type.startsWith('image/')) {
+    body.innerHTML = `<div class="vpad vpic"><img src="${esc(src)}" alt="${esc(shot?.title ?? name)}"></div>`;
+    // Tap to zoom in on that spot, and again to fit it back.
+    $('img', body).onclick = e => {
+      const img = e.currentTarget, r = img.getBoundingClientRect(), box = body.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+      img.parentElement.classList.toggle('big');
+      body.scrollLeft = img.offsetLeft + x * img.offsetWidth - (e.clientX - box.left);
+      body.scrollTop = img.offsetTop + y * img.offsetHeight - (e.clientY - box.top);
+    };
+  } else {
     const all = await blob.text(), text = all.slice(0, MAX_SHOWN);
     const html = ['md', 'markdown'].includes(ext)
       ? `<div class="answer">${mdBlocks(text.replace(/^---\n[\s\S]*?\n---\n/, '')).map(b => (/^[-*_]{3,}$/.test(b.text) ? '<hr>' : `<${b.tag}>${b.html}</${b.tag}>`)).join('')}</div>`
@@ -1779,9 +1789,10 @@ document.addEventListener('click', e => {
 }, { capture: true });
 
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-doc],[data-space],[data-act],[data-done],[data-star],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],[data-review],[data-file],[data-term],[data-tkey],.answer > *');
+  const el = e.target.closest('[data-doc],[data-shot],[data-space],[data-act],[data-done],[data-star],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],[data-review],[data-file],[data-term],[data-tkey],.answer > *');
   if (!el) return;
   if (el.dataset.doc) openDoc(el.dataset.doc);
+  else if (el.dataset.shot) openDoc(el.dataset.shot, { src: el.getAttribute('src'), title: el.alt });
   else if (el.dataset.space) location.hash = `s=${encodeURIComponent(el.dataset.space)}`;
   else if (el.dataset.act) {
     const a = state.agents.get(el.dataset.act);
@@ -1886,7 +1897,7 @@ async function attach(files, id = state.openId) { // converting takes a while, a
 
 function renderAttached() {
   const sending = uploading.has(state.openId);
-  $('#s-attached').innerHTML = picsOf(state.openId).map((a, i) => `<div class="thumb${sending ? ' sending' : ''}"><img src="${a.url}" alt="Screenshot ${i + 1}">${sending ? '' : `<button type="button" class="tx" data-detach="${i}" aria-label="Remove screenshot ${i + 1}">✕</button>`}</div>`).join('');
+  $('#s-attached').innerHTML = picsOf(state.openId).map((a, i) => `<div class="thumb${sending ? ' sending' : ''}"><img src="${a.url}" data-shot="screenshot-${i + 1}" role="button" alt="Screenshot ${i + 1}">${sending ? '' : `<button type="button" class="tx" data-detach="${i}" aria-label="Remove screenshot ${i + 1}">✕</button>`}</div>`).join('');
 }
 
 function dropPics(id, gone) {
