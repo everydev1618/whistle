@@ -87,8 +87,8 @@ code { font-family: var(--f-mono); font-size: .86em }
 .live { font-family: var(--f-mono); font-size: 11.5px; color: var(--working); display: flex; gap: 8px; overflow: hidden; white-space: nowrap }
 .live span:last-child { overflow: hidden; text-overflow: ellipsis }
 .bar { height: 3px; border-radius: 3px; background: var(--working-soft); overflow: hidden }
-.bar i { display: block; height: 100%; width: 35%; background: var(--working); border-radius: 3px; animation: slide 1.6s ease-in-out infinite }
-@keyframes slide { 0% { transform: translateX(-100%) } 100% { transform: translateX(300%) } }
+.bar i { display: block; height: 100%; background: var(--working); border-radius: inherit; animation: breathe 1.8s ease-in-out infinite alternate }
+@keyframes breathe { from { opacity: .15 } to { opacity: .9 } }
 
 .rest { all: unset; box-sizing: border-box; width: 100%; display: flex; gap: 10px; justify-content: space-between; align-items: center; padding: 11px 4px; border-bottom: 1px solid var(--line); font-size: 14.5px; cursor: pointer }
 .rest span:first-child { font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
