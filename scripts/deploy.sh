@@ -32,11 +32,13 @@ else
 fi
 
 PORT=$(plutil -extract EnvironmentVariables.PORT raw "$PLIST" 2>/dev/null || echo 7717)
+# Up means serving the app that's in this folder, not just answering.
+WANT=$(node --input-type=module -e 'import { appVersion } from "./src/server.js"; console.log(appVersion())')
 i=0
-until code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/") && { [ "$code" = 200 ] || [ "$code" = 403 ]; }; do
+until curl -s -m 2 "http://127.0.0.1:$PORT/api/health" | grep -q "\"version\":\"$WANT\""; do
   i=$((i + 1))
   if [ $i -ge 20 ]; then
-    echo "✗ Whistle did not come up on port $PORT. Last log lines:" >&2
+    echo "✗ Whistle did not come up on port $PORT with app version $WANT. Last log lines:" >&2
     tail -20 "$HOME/Library/Logs/whistle.log" >&2
     exit 1
   fi
@@ -44,4 +46,4 @@ until code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/") &
 done
 
 PID=$(launchctl print "$DOMAIN/$LABEL" | awk '/pid =/{print $3}')
-echo "✓ Whistle is up on port $PORT (pid $PID, $(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo ', uncommitted changes'))"
+echo "✓ Whistle is up on port $PORT (pid $PID, app $WANT, $(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo ', uncommitted changes'))"

@@ -73,6 +73,9 @@ async function readJson(req) {
 
 export function createServer({ hub, folders = null, allowedUsers = [], prefs = null, marks = null, uploads = null, transcriber = null, router = null, notifier = null, changes = { list: listChanges, file: fileChanges }, version = appVersion(), log = console.log }) {
   return http.createServer(async (req, res) => {
+    // Before the login check, so deploy can ask what's running. Only ever says the app version.
+    // Requests from this Mac can't skip the check itself: tailscale serve's come from here too.
+    if (req.method === 'GET' && req.url === '/api/health') return send(res, 200, { ok: true, version });
     if (allowedUsers.length && !allowedUsers.includes(req.headers['tailscale-user-login'])) {
       return fail(res, 403, 'forbidden', 'This tailnet user is not allowed.');
     }

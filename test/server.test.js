@@ -6,7 +6,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
-import { createServer, exposureError } from '../src/server.js';
+import { createServer, exposureError, appVersion } from '../src/server.js';
 import { HerdrError } from '../src/herdr.js';
 
 class FakeHub extends EventEmitter {
@@ -130,14 +130,20 @@ test('GET /api/events streams a snapshot, then changes', async () => {
   ctrl.abort();
 });
 
-test('only allowed tailnet users get in when a list is set', async () => {
+test('only allowed tailnet users get in when a list is set', async t => {
   const locked = createServer({ hub, allowedUsers: ['alice@github'] });
+  t.after(() => locked.close()); // even if a check fails, or the run hangs on it
   await new Promise(r => locked.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${locked.address().port}/api/agents`;
   assert.equal((await fetch(url)).status, 403);
   assert.equal((await fetch(url, { headers: { 'tailscale-user-login': 'someone@else' } })).status, 403);
   assert.equal((await fetch(url, { headers: { 'tailscale-user-login': 'alice@github' } })).status, 200);
-  locked.close();
+  // Deploy checks this without being anyone, so it gives away the app version and nothing else.
+  const health = await fetch(new URL('/api/health', url));
+  assert.equal(health.status, 200);
+  assert.deepEqual(await health.json(), { ok: true, version: appVersion() });
+  assert.equal((await fetch(new URL('/api/health', url), { method: 'POST' })).status, 403);
+  assert.equal((await fetch(new URL('/', url))).status, 403, 'the page itself still needs a login');
 });
 
 test('POST queue holds a message for later, DELETE cancels it', async () => {

@@ -51,7 +51,8 @@ asks before it changes anything, and:
 It's safe to run again, and keeps the settings you have. `npm run setup -- --check` only checks.
 
 Use the HTTPS address on the Mac too. `http://127.0.0.1:7717` answers "not allowed", because only
-`tailscale serve` can tell Whistle who you are.
+`tailscale serve` can tell Whistle who you are. To check that it's up, `curl http://127.0.0.1:7717/api/health`
+needs no login and says only which app version is running.
 
 <details>
 <summary>Setting it up by hand</summary>
