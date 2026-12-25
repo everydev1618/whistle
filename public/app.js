@@ -1,5 +1,6 @@
 import { mdBlocks } from './md.js';
 import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled } from './herd.js';
+import { marked } from './find.js';
 import { ansiRows, rowsHtml } from './term.js';
 import { patchRows, changesLine, pushButton } from './diff.js';
 import { withImages } from './attach.js';
@@ -32,6 +33,11 @@ const state = {
   review: null,        // that page: { c, open: Set of paths, patches: Map, error }
   termId: null,        // the agent whose terminal is open
   term: null,          // that page: { text, old, timer, busy }
+  found: null,         // search on the home screen: { q, terms, results, error }, or null when it's closed
+  fromSearch: null,    // the agent opened from a search, so Back returns to the results
+  jump: null,          // { id, at } a turn to scroll to once it's here
+  hit: null,           // when the turn found by search started, to keep it marked
+  wholeId: null,       // the agent whose whole conversation is loaded, not just the last turns
   openStrips: new Set(), // turns whose step list is open, by when they started
 };
 
@@ -149,7 +155,7 @@ function updateReady() {
   if (safeToReload()) location.reload();
   else toast('Whistle was updated', { label: 'Reload', run: () => location.reload() }, 60_000);
 }
-const safeToReload = () => $('#rec').hidden && !$('#draft').value.trim() && !$('#t-in').value && !attached.length && document.activeElement?.id !== 'draft' && !document.querySelector('.sheet:not([hidden])');
+const safeToReload = () => $('#rec').hidden && !$('#draft').value.trim() && !$('#t-in').value && !state.found && !attached.length && document.activeElement?.id !== 'draft' && !document.querySelector('.sheet:not([hidden])');
 
 // The home-screen app has no browser pull-to-refresh, so do it here.
 function pullToRefresh(scroller) {
@@ -294,7 +300,59 @@ function sessionTag(a) { return a.session !== 'default' ? `<span class="tag">${e
 const inFilter = x => activeFilter() === 'all' || x.session === activeFilter();
 const spaceHash = a => (a?.spaceId ? `s=${encodeURIComponent(a.spaceId)}` : '');
 
+// ---------- search ----------
+// Searches every session, whatever the filter says. Results show as you type.
+let findT, findSeq = 0;
+function findSoon(ms = 200) { clearTimeout(findT); findT = setTimeout(runFind, ms); }
+async function runFind() {
+  if (!state.found) return;
+  const q = $('#find').value.trim(), seq = ++findSeq;
+  if (q.length < 2) { state.found = { q: '', terms: [], results: null }; return render(); }
+  let next;
+  try { next = { q, ...await api(`/api/search?q=${encodeURIComponent(q)}`, null, { timeoutMs: 15_000 }) }; } catch (e) { next = { q, terms: [], results: null, error: e.code === 'timeout' ? 'No answer from the Mac. Try again.' : `Couldn't search: ${e.message}` }; }
+  if (seq !== findSeq || !state.found) return;
+  state.found = next;
+  $('#found-scroll').scrollTop = 0;
+  render();
+}
+function closeFind() {
+  clearTimeout(findT);
+  findSeq++;
+  state.found = null;
+  $('#find').value = '';
+  $('#find').blur();
+  render();
+}
+
+const WHO = { you: 'You', claude: 'Claude', file: 'File' };
+function foundHtml() {
+  const f = state.found;
+  if (f.error) return `<p class="empty">${esc(f.error)}</p>`;
+  if (!f.results) return '<p class="empty">Finds agents by name, space, what you or Claude said, and files changed.</p>';
+  const here = f.results.filter(r => state.agents.has(r.id));
+  if (!here.length) return `<p class="empty">No open agent mentions “${esc(f.q)}”.</p>`;
+  return here.map(r => {
+    const a = state.agents.get(r.id), space = state.spaces.find(x => x.id === a.spaceId)?.label || a.project;
+    return `<article class="card found">
+      <div class="meta"><span class="pill ${pillClass(a)}">${esc(pillText(a))}</span>${sessionTag(a)}<span class="proj">${marked(space, f.terms)}</span><span class="ago">${a.endedAt ? ago(a.endedAt) : ''}</span></div>
+      <button class="open" data-open="${esc(a.id)}"><h2>${marked(a.title || a.project, f.terms)}</h2></button>
+      ${r.hits.map(h => `<button class="fhit" data-open="${esc(a.id)}" data-at="${esc(h.at || '')}"><small>${WHO[h.who]}${h.at ? ` · ${ago(h.at)}` : ''}</small><span>${marked(h.text, f.terms)}</span></button>`).join('')}
+      ${r.more ? `<small class="fmore">${r.more} more in this conversation</small>` : ''}
+    </article>`;
+  }).join('');
+}
+
+function renderFind() {
+  const on = !!state.found;
+  $('#find-x').hidden = !on;
+  $('#found-scroll').hidden = !on;
+  $('#herd-scroll').hidden = on;
+  $('#sessions').hidden = on;
+  if (on) $('#found').innerHTML = foundHtml();
+}
+
 function renderHerd() {
+  renderFind();
   const list = visible();
   // Asking stays on top across every space; everything else is one square per space.
   const { asking, working } = groupAgents(list, state.marks);
@@ -879,7 +937,7 @@ function refreshDetailSoon() { clearTimeout(refreshT); refreshT = setTimeout(() 
 const inflight = new Map(); // agentId -> detail request, shared by prefetch and open
 function fetchDetail(id, { fresh = false } = {}) {
   if (fresh || !inflight.has(id)) {
-    const req = api(`/api/agents/${encodeURIComponent(id)}`)
+    const req = api(`/api/agents/${encodeURIComponent(id)}${state.wholeId === id ? '?turns=all' : ''}`)
       .then(d => { if (inflight.get(id) === req) state.details.set(id, d); return d; })
       .finally(() => setTimeout(() => { if (inflight.get(id) === req) inflight.delete(id); }, 300));
     inflight.set(id, req);
@@ -1183,7 +1241,7 @@ function renderSession() {
   const a = state.agents.get(state.openId) || d?.agent;
   if (!a) return;
   $('#s-title').textContent = a.title || a.project;
-  $('#back').textContent = `‹ ${state.spaces.find(x => x.id === a.spaceId)?.label || 'Spaces'}`;
+  $('#back').textContent = state.fromSearch === a.id ? '‹ Search' : `‹ ${state.spaces.find(x => x.id === a.spaceId)?.label || 'Spaces'}`;
   $('#s-sub').textContent = `${a.project} · ${a.session}/${a.paneId}`;
   const pill = $('#s-pill');
   pill.className = `pill ${pillClass(a)}`;
@@ -1202,7 +1260,7 @@ function renderSession() {
     if (hidden > 0) html += `<button class="earlier" data-earlier>${state.showAllTurns ? '' : `Show ${Math.min(hidden, t.turns.length - turns.length)} earlier`}</button>`;
     turns.forEach((turn, i) => {
       const isLast = i === turns.length - 1;
-      html += `<section class="turn"><div class="you">${esc(turn.prompt)}</div>${stripHtml(turn)}`;
+      html += `<section class="turn${turn.at && state.hit === turn.at ? ' hitturn' : ''}" data-turn="${esc(turn.at)}"><div class="you">${esc(turn.prompt)}</div>${stripHtml(turn)}`;
       const blocks = mdBlocks(turn.answer);
       if (blocks.length) html += `<div class="answer">${blocks.map(b => `<${b.tag} data-quote="${esc(b.text)}" data-copy="${esc(b.copy)}">${b.html}</${b.tag}>`).join('')}</div>`;
       if (isLast) html += diffHtml(turn);
@@ -1247,6 +1305,21 @@ function renderSession() {
   $('#send').setAttribute('aria-label', queuing ? 'Queue' : 'Send');
   $('#s-chips').innerHTML = dock;
   if (nearBottom || !scroller.dataset.seen) { scroller.scrollTop = scroller.scrollHeight; scroller.dataset.seen = '1'; }
+  if (state.jump?.id === a.id && t) jumpToTurn(t);
+}
+
+// Opened from a search: go to the turn that matched, which may take loading the whole conversation.
+function jumpToTurn(t) {
+  const el = [...document.querySelectorAll('#s-body [data-turn]')].find(n => n.dataset.turn === state.jump.at);
+  if (!el) {
+    if (t.turns.length < t.totalTurns) return; // the whole conversation is still on its way
+    state.jump = null;
+    return toast('That part of the conversation is gone. It may have been cleared.');
+  }
+  state.hit = state.jump.at;
+  el.classList.add('hitturn');
+  state.jump = null;
+  $('#s-scroll').scrollTop += el.getBoundingClientRect().top - $('#s-scroll').getBoundingClientRect().top - 12;
 }
 
 function openSheet(el) {
@@ -1321,6 +1394,9 @@ function route() {
   closeSheet();
   if (id !== state.openId) { state.detail = id ? state.details.get(id) ?? null : null; state.showAllTurns = false; state.openStrips.clear(); delete $('#s-scroll').dataset.seen; $('#s-body').innerHTML = ''; }
   state.openId = id;
+  if (id && state.jump?.id === id) { state.showAllTurns = true; state.wholeId = id; }
+  else if (state.wholeId !== id) { state.wholeId = null; state.jump = null; state.hit = null; }
+  if (!id && !reviewId && !termId) state.fromSearch = null;
   if (reviewId !== state.reviewId) { state.review = reviewId ? { c: null, open: new Set(), patches: new Map(), error: null } : null; $('#ch-scroll').scrollTop = 0; }
   state.reviewId = reviewId;
   if (termId !== state.termId) {
@@ -1342,7 +1418,7 @@ function route() {
   $('#session').hidden = !id;
   render();
   if (reviewId) renderReview();
-  if (id) loadDetail();
+  if (id) loadDetail({ fresh: state.jump?.id === id });
   if (reviewId) loadReview();
   if (termId) { renderTermGo(); pollTerm(); }
 }
@@ -1513,7 +1589,12 @@ document.addEventListener('click', e => {
     fetch(`/api/agents/${encodeURIComponent(state.openId)}/queue/${encodeURIComponent(el.dataset.unqueue)}`, { method: 'DELETE' })
       .then(r => toast(r.ok ? 'Removed from the queue' : 'Already sent'));
   }
-  else if (el.dataset.open) location.hash = `a=${encodeURIComponent(el.dataset.open)}`;
+  else if (el.dataset.open) {
+    const id = el.dataset.open;
+    state.fromSearch = el.closest('#found') ? id : null;
+    state.jump = el.dataset.at ? { id, at: el.dataset.at } : null;
+    location.hash = `a=${encodeURIComponent(id)}`;
+  }
   else if (el.dataset.filter) setFilter(el.dataset.filter);
   else if (el.dataset.stop) stop(el.dataset.stop);
   else if (el.dataset.clear) clearSession(el.dataset.clear);
@@ -1536,7 +1617,13 @@ document.addEventListener('click', e => {
   else if (el.closest('.answer') && !e.target.closest('a')) openSheet(el);
 });
 
-$('#back').onclick = () => { location.hash = spaceHash(state.agents.get(state.openId) || state.detail?.agent); };
+$('#back').onclick = () => { location.hash = state.fromSearch === state.openId ? '' : spaceHash(state.agents.get(state.openId) || state.detail?.agent); };
+$('#find').addEventListener('focus', () => { if (!state.found) { state.found = { q: '', terms: [], results: null }; render(); } });
+$('#find').addEventListener('input', () => { state.found ||= { q: '', terms: [], results: null }; findSoon(); });
+$('#find-f').onsubmit = e => { e.preventDefault(); $('#find').blur(); findSoon(0); };
+$('#find-x').onclick = closeFind;
+// Scrolling the results puts the keyboard away.
+$('#found-scroll').addEventListener('touchmove', () => $('#find').blur(), { passive: true });
 $('#t-back').onclick = () => { location.hash = `a=${encodeURIComponent(state.termId)}`; };
 $('#t-more').onclick = toggleEarlier;
 $('#t-wrap').onclick = () => { localSet('whistle.term', localGet('whistle.term') === 'exact' ? 'wrap' : 'exact'); renderTermHead(); $('#t-scroll').scrollTop = $('#t-scroll').scrollHeight; };

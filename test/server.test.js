@@ -437,3 +437,18 @@ test('the terminal view: read the screen, type into it, and a key herdr does not
   hub.keys = async () => { throw new HerdrError('invalid_key', 'unsupported key bogus'); };
   try { assert.equal((await post(`${at}/keys`, { keys: ['bogus'] })).status, 400); } finally { hub.keys = keys; }
 });
+
+test('GET /api/search searches every agent, and a conversation can be asked for in full', async () => {
+  const asked = [];
+  const detail = hub.detail;
+  hub.search = async q => { asked.push(q); return { terms: ['x'], results: [] }; };
+  hub.detail = async (id, opts) => { asked.push([id, opts]); return { agent: {} }; };
+  try {
+    assert.deepEqual(await (await fetch(`${base}/api/search?q=${encodeURIComponent('caf\u00e9 & "x"')}`)).json(), { terms: ['x'], results: [] });
+    assert.equal((await fetch(`${base}/api/search`)).status, 200);
+    assert.equal((await fetch(`${base}/api/search?q=${'x'.repeat(300)}`)).status, 400);
+    await fetch(`${base}/api/agents/x?turns=all`);
+    await fetch(`${base}/api/agents/x`);
+    assert.deepEqual(asked, ['caf\u00e9 & "x"', '', ['x', { all: true }], ['x', { all: false }]]);
+  } finally { hub.detail = detail; }
+});

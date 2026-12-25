@@ -18,6 +18,7 @@ const readQuestion = text => parseQuestionScreen(text) ?? menuScreen(text);
 import { suggest, mergeSuggestions } from './suggest.js';
 import { DEFAULT_VOCAB } from './vocab.js';
 import { diffAgents } from './state.js';
+import { searchDocs, searchable } from './search.js';
 
 const EMPTY = { lastPrompt: null, summary: null, live: null, steps: 0, files: 0, endedAt: null, question: null, suggestions: [] };
 
@@ -61,6 +62,7 @@ export class Hub extends EventEmitter {
   #questions = new Map(); // id -> question parsed off the screen
   #menus = new Set();     // ids herdr calls done/idle that have a menu open
   #screenAt = new Map();  // id -> when a finished agent's screen was last checked
+  #texts = new Map();     // transcript path -> { mtimeMs, texts } for search
   #sessions = [];
   #spaces = [];
   #polling = null;
@@ -291,12 +293,40 @@ export class Hub extends EventEmitter {
     return { agent, socket: this.#socketFor(agent) };
   }
 
-  async detail(id) {
+  // Searches every agent's whole conversation, not just the turns the phone loads. The first
+  // search reads them all (they can be tens of MB); after that only the ones that changed.
+  async search(q) {
+    const labels = new Map(this.#spaces.map(s => [s.id, s.label]));
+    const docs = [], used = new Set();
+    for (const a of this.#raw.values()) {
+      const file = this.#tx.get(a.id)?.path;
+      let texts = [];
+      if (file) {
+        used.add(file);
+        try {
+          const { mtimeMs } = fs.statSync(file);
+          let have = this.#texts.get(file);
+          if (have?.mtimeMs !== mtimeMs) {
+            await new Promise(r => setImmediate(r)); // let other requests in between big files
+            have = { mtimeMs, texts: searchable(parseTranscript(readEntries(file), { maxTurns: Infinity }).turns) };
+            this.#texts.set(file, have);
+          }
+          texts = have.texts;
+        } catch { /* transcript gone; its name can still match */ }
+      }
+      docs.push({ id: a.id, title: a.title, place: `${labels.get(a.spaceId) || ''} ${a.project}`, texts });
+    }
+    for (const f of this.#texts.keys()) if (!used.has(f)) this.#texts.delete(f);
+    return searchDocs(docs, q);
+  }
+
+  // all: every turn, for opening an old one from search. Otherwise the last 20.
+  async detail(id, { all = false } = {}) {
     if (!this.#raw.has(id)) return null;
     const { agent, socket } = this.#target(id);
     const info = await this.rpc(socket, 'pane.process_info', { pane_id: agent.paneId });
     const found = findTranscript({ processInfo: info.process_info, claudeDir: this.claudeDir });
-    const transcript = found ? parseTranscript(readEntries(found.path)) : null;
+    const transcript = found ? parseTranscript(readEntries(found.path), all ? { maxTurns: Infinity } : {}) : null;
     return { agent: this.#merged(id), sessionId: found?.sessionId ?? null, transcript };
   }
 

@@ -81,6 +81,8 @@ The home screen shows your herdr workspaces as **spaces**. Anything **asking you
 pinned to the top. Below it, **active** spaces show what's running and what just finished. Quiet
 spaces sit at the bottom as tiles.
 
+- **Search** finds open agents by name, space, what you or Claude said, and files changed, across every
+  session. Use quotes for an exact phrase. Tap a match to open the conversation right there.
 - Tap a space to see its agents. **+ New agent** opens a new Claude tab there.
 - The **+** at the top makes a new space from a folder in `~/Code`, a new repo, or a GitHub clone.
 - Long-press a space to hide it from home or delete it.

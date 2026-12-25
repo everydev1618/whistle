@@ -74,6 +74,12 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
       }
       if (req.method === 'GET' && parts[1] === 'events' && parts.length === 2) return events(req, res, hub, version);
 
+      if (req.method === 'GET' && parts[1] === 'search' && parts.length === 2) {
+        const q = url.searchParams.get('q') || '';
+        if (q.length > 200) return fail(res, 400, 'bad_search', 'That search is too long.');
+        return send(res, 200, await hub.search(q));
+      }
+
       if (parts[1] === 'prefs' && parts.length === 2 && prefs) {
         const user = req.headers['tailscale-user-login'] || '';
         if (req.method === 'GET') return send(res, 200, prefs.get(user));
@@ -166,7 +172,7 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
         const who = req.headers['tailscale-user-login'] || 'local';
         const said = t => JSON.stringify(t.length > 80 ? t.slice(0, 79) + '…' : t);
         if (req.method === 'GET' && parts.length === 3) {
-          const d = await hub.detail(id);
+          const d = await hub.detail(id, { all: url.searchParams.get('turns') === 'all' });
           return d ? send(res, 200, d) : fail(res, 404, 'not_found', `No agent ${id}`);
         }
         if (req.method === 'GET' && parts[3] === 'changes' && parts.length === 4) {

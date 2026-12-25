@@ -633,3 +633,25 @@ test('typing goes to the pane as is, without Enter, even with a menu open', asyn
   assert.deepEqual(rpc.calls, [['w.sock', 'pane.send_text', { pane_id: 'w2:p3', text: 'my own answer ' }]]);
   await assert.rejects(hub.type('work/gone', 'x'), e => e.code === 'not_found');
 });
+
+test('search covers whole conversations, follows new messages, and detail can return every turn', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whistle-hub-'));
+  fs.mkdirSync(path.join(dir, 'sessions'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'projects', '-x-proj'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'sessions', '7.json'), JSON.stringify({ sessionId: 's1', cwd: '/x/proj' }));
+  const file = path.join(dir, 'projects', '-x-proj', 's1.jsonl');
+  const say = (i, text) => JSON.stringify({ type: 'user', timestamp: `2026-12-01T10:00:${String(i).padStart(2, '0')}Z`, message: { content: text } }) + '\n';
+  fs.writeFileSync(file, Array.from({ length: 30 }, (_, i) => say(i, i ? `message ${i}` : 'the walrus one')).join(''));
+  const state = { 'd.sock': [raw('w1:p1', 'idle')], spaces: { 'd.sock': [{ workspace_id: 'w1', label: 'Tides' }] } };
+  const hub = new Hub({ sessions: () => sessions, rpc: fakeRpc(state), claudeDir: dir });
+  await hub.poll();
+  const r = await hub.search('walrus');
+  assert.deepEqual(r.terms, ['walrus']);
+  assert.deepEqual(r.results.map(x => [x.id, x.hits.map(h => h.text)]), [['default/w1:p1', ['the walrus one']]]);
+  assert.equal((await hub.search('tides')).results.length, 1, 'by the name of its space');
+  assert.equal((await hub.search('narwhal')).results.length, 0);
+  fs.appendFileSync(file, say(40, 'a narwhal'));
+  assert.equal((await hub.search('narwhal')).results.length, 1);
+  assert.equal((await hub.detail('default/w1:p1')).transcript.turns.length, 20);
+  assert.equal((await hub.detail('default/w1:p1', { all: true })).transcript.turns.length, 31);
+});

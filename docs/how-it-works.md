@@ -59,8 +59,9 @@ per pane, so Whistle polls `agent.list` on every session every 1.5s and diffs.
 | | |
 |---|---|
 | `GET /api/agents` | all agents and spaces (herdr workspaces) across sessions, plus which sessions are running |
+| `GET /api/search?q=` | `{ terms, results: [{ id, hits: [{ who, at, text }], more }] }` over every agent's whole conversation |
 | `POST /api/spaces/:id/agents` | `{ "label", "prompt" }` → new tab in that space, in its agents' folder, starts Claude, sends the first prompt; `{ "id" }` |
-| `GET /api/agents/:id` | agent + parsed transcript (turns, steps, answer, files, pending question) |
+| `GET /api/agents/:id` | agent + parsed transcript (turns, steps, answer, files, pending question). The last 20 turns, or every one with `?turns=all` |
 | `GET /api/agents/:id/changes` | what a push from the agent's folder would send: `{ repo, name, branch, remote, files, more, commits, uncommitted, rev, push }`. With `?file=<path>`, that file's `{ patch, truncated, binary }`; only changed files can be asked for |
 | `POST /api/agents/:id/prompt` | `{ "text": "push it" }` → `agent.prompt` |
 | `POST /api/agents/:id/keys` | `{ "keys": ["esc"] }` → `agent.send_keys` |
@@ -99,6 +100,14 @@ Three layers, merged in this order (max 4, no repeats):
 
 In the session view a model button shows the prompt it will send; long-press any button to
 edit its text before sending.
+
+## Search
+
+`src/search.js` looks through each open agent's whole transcript: your messages, Claude's final answer
+for each turn (not what it says between steps), and the names of files it edited. Every word must
+be somewhere in the agent. Title matches come first, then the most recent mention. The first search
+after a restart reads every transcript (0.2s for 85 MB); the text is then kept in memory and only
+changed files are read again. Conversations from before `/clear`, and closed agents, aren't searched.
 
 ## Terminal
 

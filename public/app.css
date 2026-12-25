@@ -197,6 +197,16 @@ code { font-family: var(--f-mono); font-size: .86em }
 .diff pre { margin: 0; padding: 6px 0; overflow-x: auto; line-height: 1.55 }
 .diff pre div { padding: 0 10px; white-space: pre; min-height: 1.55em }
 .diff .k { color: var(--muted); background: var(--idle-soft); font-size: 10.5px }
+/* search */
+.find { display: flex; gap: 10px; align-items: center; margin: 0 }
+.find input { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; background: var(--card); color: var(--ink) }
+.find button { border: 0; background: none; color: var(--accent); font-weight: 600; padding: 8px 0 }
+#found { padding-top: 10px }
+mark { background: var(--blocked-soft); color: inherit; border-radius: 3px; padding: 0 1px }
+.fhit { display: block; width: 100%; border: 0; border-top: 1px solid var(--line); background: none; padding: 8px 0 4px; text-align: left; font-size: 13.5px; line-height: 1.45; overflow-wrap: anywhere }
+.fhit small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 600 }
+.fmore { color: var(--muted); font-size: 12px }
+.hitturn .you { outline: 2px solid var(--blocked); outline-offset: 2px }
 /* terminal page: always dark, since the colors in it were picked for a dark terminal */
 #term { --t-bg: #0d1319; --t-fg: #d5dde5 }
 #term .tscroll { background: var(--t-bg); color: var(--t-fg); overflow-x: hidden; padding: 8px 0 }
