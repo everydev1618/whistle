@@ -1,5 +1,6 @@
 import { mdBlocks } from './md.js';
 import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled } from './herd.js';
+import { activity } from './activity.js';
 import { marked } from './find.js';
 import { ansiRows, rowsHtml } from './term.js';
 import { patchRows, changesLine, pushButton } from './diff.js';
@@ -1245,6 +1246,24 @@ async function pushReviewed() {
   try { await api(`/api/agents/${encodeURIComponent(id)}/queue`, { text: now.push }); toast(`Queued: ${now.push}`); } catch (e) { toast(notSent(e)); }
 }
 
+// The activity bar above the composer. Its elements stay put and only their text changes,
+// so the once-a-second tick and every redraw leave the animation running.
+function renderActivity() {
+  const a = state.agents.get(state.openId) || state.detail?.agent;
+  const turns = state.detail?.transcript?.turns;
+  const act = activity(a, { turn: turns?.at(-1), pending: state.pending?.id === a?.id ? state.pending : null });
+  $('#s-act').hidden = !act;
+  if (!act) return;
+  $('#act-label').textContent = act.label;
+  $('#act-detail').textContent = act.detail;
+  const armed = state.stopArmed === a.id;
+  const btn = $('#act-stop');
+  btn.dataset.stop = a.id;
+  btn.className = `chip ${armed ? 'warn' : 'ghost'}`;
+  btn.textContent = armed ? 'Tap to stop' : 'Stop';
+}
+setInterval(() => { if (state.openId && !document.hidden) renderActivity(); }, 1000);
+
 function renderSession() {
   const d = state.detail;
   const a = state.agents.get(state.openId) || d?.agent;
@@ -1255,6 +1274,7 @@ function renderSession() {
   const pill = $('#s-pill');
   pill.className = `pill ${pillClass(a)}`;
   pill.textContent = pillText(a);
+  pill.hidden = a.status === 'working'; // the activity bar says it, and the title needs the room
   if ((a.status === 'done' || a.status === 'idle') && !isSeen(a, state.marks)) mark(a.id, 'seen');
 
   const scroller = $('#s-scroll');
@@ -1300,7 +1320,6 @@ function renderSession() {
 
   const chips = a.question ? [] : [...a.suggestions];
   let dock = chipHtml(a.id, chips, { full: true });
-  if (a.status === 'working') dock += `<button class="chip ${state.stopArmed === a.id ? 'warn' : 'ghost'}" data-stop="${esc(a.id)}">${state.stopArmed === a.id ? 'Tap to stop' : 'Stop'}</button>`;
   if (a.status === 'blocked') dock += `<button class="chip ghost" data-esc="${esc(a.id)}">Dismiss (Esc)</button>`;
   if (a.status === 'done' || a.status === 'idle') {
     if (!isDone(a, state.marks)) dock += doneChip(a.id);
@@ -1309,10 +1328,11 @@ function renderSession() {
   $('#s-queue').innerHTML = (a.queue || []).map((q, i) => `<div class="qitem"><span class="qlabel">${i ? 'Then' : 'Next'}</span><span class="qtext">${esc(q.text)}</span><button class="qx" data-unqueue="${esc(q.id)}" aria-label="Cancel queued message">✕</button></div>`).join('');
   // While it works, the composer queues instead of interrupting the turn.
   const queuing = a.status === 'working';
-  $('#draft').placeholder = queuing ? 'Queue a message for when it finishes…' : 'Say something…';
+  $('#draft').placeholder = queuing ? 'Queue a message…' : 'Say something…';
   $('#send').textContent = queuing ? '⇥' : '↑';
   $('#send').setAttribute('aria-label', queuing ? 'Queue' : 'Send');
   $('#s-chips').innerHTML = dock;
+  renderActivity();
   if (nearBottom || !scroller.dataset.seen) { scroller.scrollTop = scroller.scrollHeight; scroller.dataset.seen = '1'; }
   if (state.jump?.id === a.id && t) jumpToTurn(t);
 }

@@ -109,7 +109,8 @@ finished and you haven't looked yet, and **Asking** means it's waiting on you.
 ### Conversations
 
 Tap an agent to read its conversation: your messages, a strip showing each step it took, its
-answer, and the last changes it made.
+answer, and the last changes it made. While it works, a bar above the composer shows the step it's
+on, how long it has been going, and **Stop**. If nothing new comes for a minute, the bar says so.
 
 - **Tap a paragraph** of an answer to push back on it, ask for that part to be redone, or ask why.
 - **Long-press a paragraph**, or one of your own messages, to copy it (or the whole answer) for an
