@@ -300,6 +300,11 @@ function chipHtml(id, chips, { full = false } = {}) {
 function sessionTag(a) { return a.session !== 'default' ? `<span class="tag">${esc(a.session)}</span>` : ''; }
 
 const inFilter = x => activeFilter() === 'all' || x.session === activeFilter();
+// The agent's folder, unless you're in a space of the same name, whose heading already says it.
+function projTag(a) {
+  const here = state.spaceId && state.spaces.find(x => x.id === state.spaceId)?.label;
+  return here && here.toLowerCase() === a.project.toLowerCase() ? '' : `<span class="proj">${esc(a.project)}</span>`;
+}
 const spaceHash = a => (a?.spaceId ? `s=${encodeURIComponent(a.spaceId)}` : '');
 
 // ---------- search ----------
@@ -424,7 +429,7 @@ function tile(t, { dim = false } = {}) {
 
 function workingCard(a) {
   return `<article class="card working" data-id="${esc(a.id)}">
-      <div class="meta"><span class="pill working">Working</span>${sessionTag(a)}<span class="proj">${esc(a.project)}</span><span class="ago">${a.steps ? `${a.steps} steps` : ''}</span></div>
+      <div class="meta"><span class="pill working">Working</span>${sessionTag(a)}${projTag(a)}<span class="ago">${a.steps ? `${a.steps} steps` : ''}</span></div>
       <button class="open" data-open="${esc(a.id)}"><h2>${esc(a.title)}</h2></button>
       ${a.live ? `<div class="live"><span>▸</span><span>${esc(a.live)}</span></div>` : ''}
       ${a.queue?.length ? `<div class="next"><span>Next</span><span>${esc(oneLine(a.queue[0].text))}</span>${a.queue.length > 1 ? `<span>+${a.queue.length - 1}</span>` : ''}</div>` : ''}
@@ -876,7 +881,7 @@ function card(a) {
   return `<article class="card${sent ? ' sent' : ''}${cleared ? ' cleared' : ''}" data-id="${esc(a.id)}">
     ${a.suggestions[0] && !sent ? `<div class="swipehint">${esc(a.suggestions[0].label)} ›</div>` : ''}
     ${finished && !sent ? '<div class="swipehint left">‹ Done</div>' : ''}
-    <div class="meta">${pillHtml(a)}${sessionTag(a)}<span class="proj">${esc(a.project)}</span><span class="ago">${sent ? 'sent' : ago(a.endedAt)}</span></div>
+    <div class="meta">${pillHtml(a)}${sessionTag(a)}${projTag(a)}<span class="ago">${sent ? 'sent' : ago(a.endedAt)}</span></div>
     <button class="open" data-open="${esc(a.id)}"><h2>${esc(a.title)}</h2>${body}</button>
     ${draftLine(a.id)}
     ${chips ? `<div class="chips">${chips}</div>` : ''}
