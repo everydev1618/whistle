@@ -280,7 +280,11 @@ mark { background: var(--blocked-soft); color: inherit; border-radius: 3px; padd
 .next span:nth-child(3) { color: var(--muted); flex: none }
 .dock .row .chip { flex: none }
 .composer { display: flex; gap: 8px; align-items: flex-end; margin: 0 }
-.composer textarea { flex: 1; min-width: 0; resize: none; border: 1px solid var(--line); border-radius: 19px; padding: 8px 14px; font: inherit; font-size: 16px; background: var(--card); color: var(--ink); min-height: 38px; max-height: 140px; line-height: 1.35 }
+/* The text gets the full width, with the buttons on their own row under it. */
+#composer { flex-wrap: wrap; align-items: center; border: 1px solid var(--line); border-radius: 20px; background: var(--card); padding: 6px }
+#composer:focus-within { border-color: var(--accent) }
+#composer textarea { order: -1; flex: 1 0 100%; min-width: 0; resize: none; border: 0; outline: 0; padding: 6px 8px 2px; font: inherit; font-size: 16px; background: transparent; color: var(--ink); max-height: 140px; line-height: 1.35 }
+#composer .mic { margin-left: auto }
 .ic { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); display: grid; place-items: center; flex: none; font-size: 17px; font-weight: 800 }
 .ic.attach { color: var(--ink); font-weight: 400 }
 .ic.send { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }
