@@ -133,6 +133,7 @@ test('detail reads the pane\'s transcript', async () => {
   assert.equal(d.agent.id, 'default/w1:p1');
   assert.equal(d.transcript.title, 'Slider');
   assert.equal(d.transcript.turns[0].answer, 'done');
+  assert.deepEqual(d.transcript.turns[0].docs, {});
   assert.equal(await hub.detail('default/w9:p9'), null);
   fs.rmSync(dir, { recursive: true, force: true });
 });

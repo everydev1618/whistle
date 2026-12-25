@@ -178,7 +178,7 @@ function updateReady() {
   if (safeToReload()) location.reload();
   else toast('Whistle was updated', { label: 'Reload', run: () => location.reload() }, 60_000);
 }
-const safeToReload = () => $('#rec').hidden && !$('#draft').value.trim() && !$('#t-in').value && !state.found && !anyPics() && document.activeElement?.id !== 'draft' && !document.querySelector('.sheet:not([hidden])');
+const safeToReload = () => $('#rec').hidden && !$('#draft').value.trim() && !$('#t-in').value && !state.found && !anyPics() && document.activeElement?.id !== 'draft' && !document.querySelector('.sheet:not([hidden]),.viewer');
 
 // The home-screen app has no browser pull-to-refresh, so do it here.
 function pullToRefresh(scroller) {
@@ -1410,7 +1410,7 @@ function renderSession() {
     turns.forEach((turn, i) => {
       const isLast = i === turns.length - 1;
       html += `<section class="turn${turn.at && state.hit === turn.at ? ' hitturn' : ''}" data-turn="${esc(turn.at)}">${youHtml(turn.prompt)}${stripHtml(turn)}`;
-      const blocks = mdBlocks(turn.answer);
+      const blocks = mdBlocks(turn.answer, turn.docs);
       if (blocks.length) html += `<div class="answer">${blocks.map(b => `<${b.tag} data-quote="${esc(b.text)}" data-copy="${esc(b.copy)}">${b.html}</${b.tag}>`).join('')}</div>`;
       if (isLast) html += diffHtml(turn);
       html += '</section>';
@@ -1530,6 +1530,59 @@ function closeSheet() {
 
 function grow(t) { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px'; }
 
+// ---------- files ----------
+// A file an agent mentioned, opened over the conversation: pages run as pages, markdown
+// reads as a document, and anything else is a picture or plain text.
+const MAX_SHOWN = 400_000;
+async function openDoc(file) {
+  closeDoc();
+  closeSheet();
+  const name = base(file), ext = name.split('.').pop().toLowerCase();
+  const src = '/api/files' + file.split('/').map(encodeURIComponent).join('/');
+  const v = Object.assign(document.createElement('div'), { className: 'viewer' });
+  v.setAttribute('role', 'dialog');
+  v.setAttribute('aria-modal', 'true');
+  v.setAttribute('aria-label', name);
+  v.innerHTML = `<header><div class="ttl"><b>${esc(name)}</b><span>${esc(file.split('/').slice(-4, -1).join('/'))}</span></div><button class="chip" data-share hidden>Share</button><button class="chip" data-x>Close</button></header>
+    <div class="vbody"><div class="loading" aria-label="Loading"><i></i><i></i><i></i><i></i></div></div>`;
+  // Taps in here aren't taps on the conversation: no quoting, no copy sheet.
+  for (const ev of ['click', 'pointerdown', 'contextmenu']) v.addEventListener(ev, e => e.stopPropagation());
+  $('[data-x]', v).onclick = closeDoc;
+  document.body.append(v);
+  $('[data-x]', v).focus({ preventScroll: true });
+  const body = $('.vbody', v);
+  let blob;
+  try {
+    const r = await fetch(src, { signal: AbortSignal.timeout(30_000) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || `HTTP ${r.status}`);
+    blob = await r.blob();
+  } catch (e) {
+    body.innerHTML = `<p class="notx">${esc(e.name === 'TimeoutError' ? 'No answer from the Mac. Try again.' : e.message)}</p>`;
+    return;
+  }
+  const shared = { files: [new File([blob], name, { type: blob.type })] };
+  if (navigator.canShare?.(shared)) {
+    $('[data-share]', v).hidden = false;
+    $('[data-share]', v).onclick = () => navigator.share(shared).catch(e => { if (e.name !== 'AbortError') toast(`Not shared: ${e.message}`); });
+  }
+  if (/^(text\/html|application\/pdf)/.test(blob.type)) {
+    // Pages are sandboxed, here and by the server, so one an agent wrote can't touch Whistle.
+    const frame = Object.assign(document.createElement('iframe'), { title: name });
+    if (blob.type.startsWith('text/html')) frame.setAttribute('sandbox', 'allow-scripts allow-popups allow-forms allow-modals');
+    frame.src = src;
+    body.replaceChildren(frame);
+  } else if (blob.type.startsWith('image/')) body.innerHTML = `<div class="vpad"><img src="${esc(src)}" alt="${esc(name)}"></div>`;
+  else {
+    const all = await blob.text(), text = all.slice(0, MAX_SHOWN);
+    const html = ['md', 'markdown'].includes(ext)
+      ? `<div class="answer">${mdBlocks(text.replace(/^---\n[\s\S]*?\n---\n/, '')).map(b => (/^[-*_]{3,}$/.test(b.text) ? '<hr>' : `<${b.tag}>${b.html}</${b.tag}>`)).join('')}</div>`
+      : `<pre class="vtext">${esc(text)}</pre>`;
+    body.innerHTML = `<div class="vpad">${html}${all.length > text.length ? '<p class="notx">Only the start is shown. Share it to see the rest.</p>' : ''}</div>`;
+  }
+}
+function closeDoc() { document.querySelectorAll('.viewer').forEach(n => n.remove()); }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDoc(); });
+
 // ---------- routing ----------
 function route() {
   const a = location.hash.match(/^#a=(.+)$/);
@@ -1540,6 +1593,7 @@ function route() {
   const termId = tm ? decodeURIComponent(tm[1]) : null;
   const reviewId = rv ? decodeURIComponent(rv[1]) : null;
   closeSheet();
+  closeDoc();
   const moved = id !== state.openId;
   if (moved) { state.detail = id ? state.details.get(id) ?? null : null; state.showAllTurns = false; state.openStrips.clear(); delete $('#s-scroll').dataset.seen; $('#s-body').innerHTML = ''; }
   state.openId = id;
@@ -1725,9 +1779,10 @@ document.addEventListener('click', e => {
 }, { capture: true });
 
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-space],[data-act],[data-done],[data-star],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],[data-review],[data-file],[data-term],[data-tkey],.answer > *');
+  const el = e.target.closest('[data-doc],[data-space],[data-act],[data-done],[data-star],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],[data-review],[data-file],[data-term],[data-tkey],.answer > *');
   if (!el) return;
-  if (el.dataset.space) location.hash = `s=${encodeURIComponent(el.dataset.space)}`;
+  if (el.dataset.doc) openDoc(el.dataset.doc);
+  else if (el.dataset.space) location.hash = `s=${encodeURIComponent(el.dataset.space)}`;
   else if (el.dataset.act) {
     const a = state.agents.get(el.dataset.act);
     const chip = a?.suggestions?.[Number(el.dataset.i)];

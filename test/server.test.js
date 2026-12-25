@@ -1,4 +1,7 @@
 import net from 'node:net';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -505,4 +508,30 @@ test('copies: list a space\'s, start an agent in one, read one, and remove it on
     assert.deepEqual(await r.json(), { ok: true, removed: true });
     assert.deepEqual(h.sent.at(-1), ['closeAgent', 'default/w1:p1', 'removeCopy']);
   } finally { s.close(); }
+});
+
+test('GET /api/files shows a file, locked down so a page in it can\'t reach Whistle', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whistle-files-'));
+  fs.writeFileSync(path.join(dir, 'my mockup.html'), '<p>hi</p>');
+  const r = await fetch(`${base}/api/files${dir}/my%20mockup.html`);
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), '<p>hi</p>');
+  assert.match(r.headers.get('content-type'), /^text\/html/);
+  const csp = r.headers.get('content-security-policy');
+  assert.match(csp, /^sandbox /);
+  assert.doesNotMatch(csp, /allow-same-origin/);
+  assert.match(csp, /connect-src 'none'/);
+  assert.match(csp, /form-action 'none'/);
+  assert.equal(r.headers.get('x-content-type-options'), 'nosniff');
+  assert.equal((await fetch(`${base}/api/files${dir}/gone.html`)).status, 404);
+});
+
+test('another site, or a page in a sandbox, cannot send anything', async () => {
+  const at = '/api/agents/' + encodeURIComponent('default/w1:p1') + '/prompt', n = hub.sent.length;
+  for (const origin of ['https://evil.example', 'null']) {
+    const r = await post(at, { text: 'hi' }, { origin });
+    assert.equal(r.status, 403, origin);
+  }
+  assert.equal(hub.sent.length, n);
+  assert.equal((await post(at, { text: 'hi' }, { origin: base })).status, 202, 'the app itself');
 });

@@ -19,6 +19,7 @@ import { suggest, mergeSuggestions } from './suggest.js';
 import { DEFAULT_VOCAB } from './vocab.js';
 import { diffAgents } from './state.js';
 import { searchDocs, searchable } from './search.js';
+import { findDocs } from './docs.js';
 import { copyOf, homeFolder, makeCopy, listCopies, copyState, removeCopy } from './copies.js';
 
 const EMPTY = { lastPrompt: null, summary: null, live: null, steps: 0, files: 0, endedAt: null, question: null, suggestions: [] };
@@ -329,6 +330,7 @@ export class Hub extends EventEmitter {
     const info = await this.rpc(socket, 'pane.process_info', { pane_id: agent.paneId });
     const found = findTranscript({ processInfo: info.process_info, claudeDir: this.claudeDir });
     const transcript = found ? parseTranscript(readEntries(found.path), all ? { maxTurns: Infinity } : {}) : null;
+    if (transcript) findDocs(transcript.turns, { cwd: agent.cwd }).forEach((docs, i) => { transcript.turns[i].docs = docs; });
     return { agent: this.#merged(id), sessionId: found?.sessionId ?? null, transcript };
   }
 

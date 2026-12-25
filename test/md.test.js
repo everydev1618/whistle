@@ -120,3 +120,24 @@ test('copied quotes and tables keep their shape', () => {
   assert.deepEqual(copied('> Hi Alex,\n>\n> * one\n> * two\n>\n> Sam'), ['Hi Alex,\n\n• one\n• two\n\nSam']);
   assert.deepEqual(copied('| A | B |\n|---|---|\n| [x](https://a.com) | 2 |'), ['A | B\nx (https://a.com) | 2']);
 });
+
+const doc = (abs, t) => `<button type="button" class="doc" data-doc="${abs}">${t}</button>`;
+
+test('files that are on the Mac open: in code, links, plain text and code blocks', () => {
+  const docs = { 'specs/plan.md': '/p/specs/plan.md', '/p/a&b.html': '/p/a&b.html' };
+  const html = md => mdBlocks(md, docs)[0].html;
+  assert.equal(html('See `specs/plan.md`.'), `See ${doc('/p/specs/plan.md', '<code>specs/plan.md</code>')}.`);
+  assert.equal(html('**`specs/plan.md`**'), `<strong>${doc('/p/specs/plan.md', '<code>specs/plan.md</code>')}</strong>`);
+  assert.equal(html('- [the plan](specs/plan.md)'), `<li>${doc('/p/specs/plan.md', 'the plan')}</li>`);
+  assert.equal(html('It is (specs/plan.md), see https://a.com'), `It is (${doc('/p/specs/plan.md', 'specs/plan.md')}), see ${a('https://a.com')}`);
+  assert.equal(html('**specs/plan.md**'), `<strong>${doc('/p/specs/plan.md', 'specs/plan.md')}</strong>`);
+  assert.equal(html('```\n/p/a&b.html\nother\n```'), `${doc('/p/a&amp;b.html', '/p/a&amp;b.html')}\nother`);
+  assert.equal(html('`gone.md`'), '<code>gone.md</code>');
+});
+
+test('words that are also object methods, and huge blobs, are left alone', () => {
+  assert.equal(mdBlocks('```\nconstructor\n```', {})[0].html, 'constructor');
+  assert.equal(mdBlocks('`constructor` toString', { 'a.md': '/a.md' })[0].html, '<code>constructor</code> toString');
+  const blob = '.'.repeat(200_000) + 'x';
+  assert.equal(mdBlocks(blob, { 'a.md': '/a.md' })[0].html, blob);
+});

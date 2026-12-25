@@ -33,3 +33,8 @@ test('copying falls back to plain text', async () => {
   assert.deepEqual(wrote, ['a', 'b', 'c']);
   await assert.rejects(copyClip({ text: 'a', html: null }, { clipboard: undefined, Item }), /HTTPS/);
 });
+
+test('a file you can open copies as its name, not as a button', () => {
+  const html = 'See <button type="button" class="doc" data-doc="/p/a.md"><code>a.md</code></button>.';
+  assert.equal(clip([{ tag: 'p', html, copy: 'See a.md.' }]).html, '<p>See <code>a.md</code>.</p>');
+});

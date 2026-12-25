@@ -144,6 +144,8 @@ on, how long it has been going, and **Stop**. If nothing new comes for a minute,
 - **Tap a paragraph** of an answer to push back on it, ask for that part to be redone, or ask why.
 - **Long-press a paragraph**, or one of your own messages, to copy it (or the whole answer) for an
   email, Slack or a text. To copy only a few words, select them in the preview.
+- **Tap a file** an agent mentions to read it right there: web pages and mockups run, markdown reads as a
+  document, and pictures, PDFs and code open too. **Share** sends it to another app.
 - **Questions** show up as buttons. Tap one to answer. When an agent asks several questions at
   once, you'll see each one in turn, then a final Submit. If you can pick several, tap to tick them, then
   Submit. Permission requests and plans show the command, edit or plan above the buttons.
@@ -236,6 +238,9 @@ to Whistle like access to your terminal.
   `WHISTLE_ALLOW_REMOTE=1`. `tailscale serve` is the way in from your phone.
 - It knows who you are from the `Tailscale-User-Login` header that `tailscale serve` adds. Set
   `WHISTLE_ALLOWED_USERS`, or anyone on your tailnet gets in.
+- It turns away anything sent from another website, even one open on your own phone.
+- A web page an agent made opens in a sandbox: its scripts run, but can't reach Whistle or your agents.
+  Anyone you let in can open any file your account can read.
 - Found a hole? Please open a [private security advisory](https://github.com/everydev1618/whistle/security/advisories/new)
   rather than a public issue.
 

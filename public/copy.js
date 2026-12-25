@@ -1,6 +1,7 @@
 // Copying parts of a conversation to paste into email, Slack or a text message.
 // Both formats go on the clipboard: apps that take formatting use the HTML, the rest the text.
 export function clip(blocks) {
+  blocks = blocks.map(b => ({ ...b, html: b.html?.replace(/<button[^>]*>|<\/button>/g, '') })); // files open in Whistle only
   const text = blocks.map(b => b.copy).join('\n\n');
   // On its own, a quote or code block is usually a drafted message: paste the words, not the box.
   if (blocks.length === 1 && blocks[0].tag === 'pre') return { text, html: null };
