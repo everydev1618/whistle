@@ -67,6 +67,22 @@
     </footer>
   </main>
 
+  <main id="term" class="view" hidden>
+    <header class="nav">
+      <button class="back" id="t-back" aria-label="Back to the conversation">‹ Back</button>
+      <div class="ttl"><b id="t-title">Terminal</b><span id="t-sub"></span></div>
+      <button class="chip" id="t-wrap" aria-label="Wrap long lines"></button>
+    </header>
+    <div class="scroll tscroll" id="t-scroll"><button class="earlier" id="t-more"></button><div id="t-body" class="tbody"></div></div>
+    <footer class="dock" id="t-foot">
+      <div class="tkeys" role="group" aria-label="Keys"><button type="button" data-tkey="esc">Esc</button><button type="button" data-tkey="up" aria-label="Up">↑</button><button type="button" data-tkey="down" aria-label="Down">↓</button><button type="button" data-tkey="left" aria-label="Left">←</button><button type="button" data-tkey="right" aria-label="Right">→</button><button type="button" data-tkey="enter">Enter</button><button type="button" data-tkey="tab">Tab</button><button type="button" data-tkey="shift+tab" aria-label="Shift Tab">⇧Tab</button><button type="button" data-tkey="space">Space</button><button type="button" data-tkey="backspace" aria-label="Backspace">⌫</button><button type="button" data-tkey="ctrl+c" aria-label="Control C">^C</button><button type="button" data-tkey="ctrl+o" aria-label="Control O">^O</button></div>
+      <form class="composer" id="t-form">
+        <input id="t-in" placeholder="Type into the terminal…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="send" aria-label="Type into the terminal">
+        <button class="ic send tgo" id="t-go"></button>
+      </form>
+    </footer>
+  </main>
+
   <main id="changes" class="view" hidden>
     <header class="nav">
       <button class="back" id="ch-back" aria-label="Back to the conversation">‹ Back</button>

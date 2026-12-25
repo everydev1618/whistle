@@ -116,6 +116,9 @@ answer, and the last changes it made.
 - **Review changes** shows everything a push would send: commits not pushed yet, uncommitted edits
   and new files, whoever made them. Tap a file for its diff, then push from the bottom of the page.
   If anything changed since you looked, it shows you the new state instead of pushing.
+- **Show terminal** (tap the agent's title) is the tab as it looks in herdr, live and in color, with
+  Esc, arrows, Enter, Tab and more. Use it for anything Whistle can't show as buttons. **Type** puts
+  text in without pressing Enter; with nothing typed, the same button is Enter.
 - **New session** clears the conversation (`/clear`), and asks you first.
 
 ### Talking

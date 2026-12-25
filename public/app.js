@@ -1,5 +1,6 @@
 import { mdBlocks } from './md.js';
 import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled } from './herd.js';
+import { ansiRows, rowsHtml } from './term.js';
 import { patchRows, changesLine, pushButton } from './diff.js';
 import { withImages } from './attach.js';
 import { browserSupport, currentSubscription, enable as enablePush, disable as disablePush, worker as pushWorker } from './push.js';
@@ -28,6 +29,8 @@ const state = {
   changes: new Map(),  // agentId -> what a push would send, as last read from git
   reviewId: null,      // the agent whose changes page is open
   review: null,        // that page: { c, open: Set of paths, patches: Map, error }
+  termId: null,        // the agent whose terminal is open
+  term: null,          // that page: { text, old, timer, busy }
   openStrips: new Set(), // turns whose step list is open, by when they started
 };
 
@@ -145,7 +148,7 @@ function updateReady() {
   if (safeToReload()) location.reload();
   else toast('Whistle was updated', { label: 'Reload', run: () => location.reload() }, 60_000);
 }
-const safeToReload = () => $('#rec').hidden && !$('#draft').value.trim() && !attached.length && document.activeElement?.id !== 'draft' && !document.querySelector('.sheet:not([hidden])');
+const safeToReload = () => $('#rec').hidden && !$('#draft').value.trim() && !$('#t-in').value && !attached.length && document.activeElement?.id !== 'draft' && !document.querySelector('.sheet:not([hidden])');
 
 // The home-screen app has no browser pull-to-refresh, so do it here.
 function pullToRefresh(scroller) {
@@ -438,6 +441,7 @@ function agentMenu(id) {
   const scrim = Object.assign(document.createElement('div'), { className: 'scrim' });
   const sheet = Object.assign(document.createElement('div'), { className: 'sheet' });
   sheet.innerHTML = `<b class="sh">${esc(a.title || a.project)}<small>${esc(a.project)} · ${esc(a.session)}/${esc(a.paneId)}</small></b>
+    <button data-m="term">Show terminal<small>The tab as it looks in herdr, live, with keys to drive it.</small></button>
     <button data-m="rename">Rename…<small>${a.name ? 'Clear the name to go back to Claude\'s own title.' : 'Shown here and in herdr in place of Claude\'s title.'}</small></button>
     ${finished && !isDone(a, state.marks) ? '<button data-m="done">Mark done<small>Off your list until it does something new.</small></button>' : ''}
     ${finished ? '<button data-m="clear">New session<small>Clears the conversation (/clear) in the same tab.</small></button>' : ''}
@@ -448,7 +452,8 @@ function agentMenu(id) {
     const m = e.target.closest('button')?.dataset.m;
     if (!m) return;
     closeSheet();
-    if (m === 'rename') renameSheet(a);
+    if (m === 'term') location.hash = `t=${encodeURIComponent(a.id)}`;
+    else if (m === 'rename') renameSheet(a);
     else if (m === 'done') markDone(a.id);
     else if (m === 'clear') clearSession(a.id);
     else if (m === 'close') closeAgent(a);
@@ -920,6 +925,132 @@ function diffHtml(turn) {
   }).join('');
 }
 
+// ---------- terminal ----------
+// The agent's pane as it looks in herdr, read again and again while the page is open,
+// for whatever the conversation can't show.
+const TERM_MS = 700;
+const termUrl = (id, what) => `/api/agents/${encodeURIComponent(id)}/${what}`;
+
+async function pollTerm() {
+  const t = state.term, id = state.termId;
+  if (!t || t.busy || t.old !== null || document.hidden) return;
+  clearTimeout(t.timer);
+  t.busy = true;
+  let next = TERM_MS;
+  try {
+    const { text } = await api(termUrl(id, 'screen'), null, { timeoutMs: 8000 });
+    if (state.term !== t) return;
+    t.lost = false;
+    if (t.old === null && text !== t.text) { t.text = text; renderTerm(); }
+  } catch (e) {
+    if (state.term !== t) return;
+    if (e.status === 404) { toast('That agent is gone.'); location.hash = ''; return; }
+    t.lost = true;
+    next = 2000;
+  } finally { t.busy = false; }
+  renderTermHead();
+  clearTimeout(t.timer);
+  t.timer = setTimeout(pollTerm, t.soon ? 60 : next);
+  t.soon = false;
+}
+// Look again right after a key instead of waiting for the next round.
+function pollTermSoon() {
+  const t = state.term;
+  if (!t) return;
+  if (t.busy) t.soon = true;
+  else { clearTimeout(t.timer); t.timer = setTimeout(pollTerm, 60); }
+}
+
+function renderTermHead() {
+  const t = state.term;
+  if (!t) return;
+  const a = state.agents.get(state.termId);
+  $('#t-title').textContent = a?.title || a?.project || 'Terminal';
+  $('#t-sub').textContent = t.lost ? 'Reconnecting…' : t.old !== null ? 'Earlier lines, not live' : `${a ? pillText(a) : ''} · live`;
+  $('#t-more').textContent = t.loading ? 'Loading…' : t.old !== null ? 'Back to live' : 'Show earlier lines';
+  const exact = localGet('whistle.term') === 'exact';
+  $('#t-wrap').textContent = exact ? 'Wrap' : 'Exact';
+  $('#t-wrap').setAttribute('aria-label', exact ? 'Wrap long lines to fit' : 'Show the exact layout, scrolling sideways');
+  $('#t-body').classList.toggle('exact', exact);
+}
+
+function renderTerm() {
+  const t = state.term, s = $('#t-scroll');
+  if (!t) return;
+  const atEnd = !t.painted || s.scrollHeight - s.scrollTop - s.clientHeight < 60;
+  const text = t.old ?? t.text;
+  $('#t-body').innerHTML = text === null ? '' : rowsHtml(ansiRows(text));
+  if (atEnd) s.scrollTop = s.scrollHeight;
+  t.painted = text !== null;
+}
+
+async function toggleEarlier() {
+  const t = state.term;
+  if (!t || t.loading) return;
+  if (t.old !== null) return backToLive();
+  t.loading = true;
+  renderTermHead();
+  try {
+    const { text } = await api(`${termUrl(state.termId, 'screen')}?lines=500`, null, { timeoutMs: 15_000 });
+    if (state.term !== t) return;
+    t.old = text;
+    t.painted = false; // start at the end, where the live screen was
+    renderTerm();
+  } catch (e) { if (state.term === t) toast(`Couldn't load earlier lines: ${e.message}`); }
+  t.loading = false;
+  renderTermHead();
+}
+function backToLive() {
+  const t = state.term;
+  t.old = null;
+  t.painted = false;
+  renderTerm();
+  renderTermHead();
+  pollTermSoon();
+}
+
+// One at a time, so quick taps arrive in the order you made them.
+let termSends = Promise.resolve();
+function termSend(what, body) {
+  const t = state.term, id = state.termId;
+  if (t.old !== null) backToLive();
+  const sent = termSends.then(() => {
+    if (t.failed) return false; // an earlier tap was lost, so the rest would land wrong
+    return api(termUrl(id, what), body, { timeoutMs: 8000 }).then(() => true);
+  }).catch(e => {
+    t.failed = true;
+    setTimeout(() => { t.failed = false; }, 600);
+    if (state.term === t) toast(e.code === 'timeout' ? 'No answer from the Mac. Check the screen before trying again.' : `Not sent: ${e.message}`);
+    return false;
+  });
+  termSends = sent;
+  sent.then(pollTermSoon);
+  return sent;
+}
+
+let ctrlCAt = 0;
+function termKey(key) {
+  navigator.vibrate?.(8);
+  // Ctrl-C can end Claude, so a stray tap shouldn't send it.
+  if (key === 'ctrl+c' && Date.now() - ctrlCAt > 3000) { ctrlCAt = Date.now(); return toast('Tap ^C again to send it'); }
+  if (key === 'ctrl+c') ctrlCAt = 0;
+  termSend('keys', { keys: [key] });
+}
+
+// Typing and Enter are separate, so you can see the text land first. With nothing typed, it's Enter.
+async function termType() {
+  const input = $('#t-in'), text = input.value;
+  if (!text) return termKey('enter');
+  input.value = '';
+  renderTermGo();
+  if (!await termSend('type', { text }) && !input.value) { input.value = text; renderTermGo(); }
+}
+function renderTermGo() {
+  const typed = !!$('#t-in').value;
+  $('#t-go').textContent = typed ? 'Type' : '⏎';
+  $('#t-go').setAttribute('aria-label', typed ? 'Type it, without Enter' : 'Enter');
+}
+
 // ---------- changes ----------
 const changesUrl = id => `/api/agents/${encodeURIComponent(id)}/changes`;
 
@@ -1095,7 +1226,7 @@ function renderSession() {
       ${a.question.options.map(o => `<button data-keys="${esc(JSON.stringify(o.keys ?? [String(o.n)]))}"><b>${esc(o.label)}</b>${o.description ? `<span>${esc(o.description)}</span>` : ''}</button>`).join('')}</div>`;
   }
   else if (a.status === 'blocked') {
-    html += `<div class="ask"><div class="ctx">Waiting on you</div><div class="qq">Claude is asking something Whistle can't read. Answer it in herdr. Dismiss (Esc) cancels it.</div></div>`;
+    html += `<div class="ask"><div class="ctx">Waiting on you</div><div class="qq">Claude is asking something Whistle can't read. Answer it in the terminal, or Dismiss (Esc) to cancel it.</div><button data-term="${esc(a.id)}"><b>Open the terminal</b></button></div>`;
   }
   $('#s-body').innerHTML = html;
 
@@ -1157,19 +1288,29 @@ function route() {
   const a = location.hash.match(/^#a=(.+)$/);
   const sp = location.hash.match(/^#s=(.+)$/);
   const rv = location.hash.match(/^#d=(.+)$/);
+  const tm = location.hash.match(/^#t=(.+)$/);
   const id = a ? decodeURIComponent(a[1]) : null;
+  const termId = tm ? decodeURIComponent(tm[1]) : null;
   const reviewId = rv ? decodeURIComponent(rv[1]) : null;
   closeSheet();
   if (id !== state.openId) { state.detail = id ? state.details.get(id) ?? null : null; state.showAllTurns = false; state.openStrips.clear(); delete $('#s-scroll').dataset.seen; $('#s-body').innerHTML = ''; }
   state.openId = id;
   if (reviewId !== state.reviewId) { state.review = reviewId ? { c: null, open: new Set(), patches: new Map(), error: null } : null; $('#ch-scroll').scrollTop = 0; }
   state.reviewId = reviewId;
+  if (termId !== state.termId) {
+    clearTimeout(state.term?.timer);
+    state.term = termId ? { text: null, old: null, timer: null, busy: false } : null;
+    $('#t-in').value = '';
+    $('#t-body').innerHTML = '';
+  }
+  state.termId = termId;
   state.spaceId = sp ? decodeURIComponent(sp[1]) : id ? state.agents.get(id)?.spaceId ?? null : null;
-  const depth = reviewId ? 3 : id ? 2 : sp ? 1 : 0;
-  const view = ['herd', 'space', 'session', 'changes'][depth];
+  const depth = termId ? 4 : reviewId ? 3 : id ? 2 : sp ? 1 : 0;
+  const view = ['herd', 'space', 'session', 'changes', 'term'][depth];
   if (lastDepth !== null && depth !== lastDepth) slideIn($(`#${view}`), depth > lastDepth ? 'in-fwd' : 'in-back');
   lastDepth = depth;
-  $('#herd').hidden = !!(id || sp || reviewId);
+  $('#herd').hidden = !!(id || sp || reviewId || termId);
+  $('#term').hidden = !termId;
   $('#changes').hidden = !reviewId;
   $('#space').hidden = !sp;
   $('#session').hidden = !id;
@@ -1177,6 +1318,7 @@ function route() {
   if (reviewId) renderReview();
   if (id) loadDetail();
   if (reviewId) loadReview();
+  if (termId) { renderTermGo(); pollTerm(); }
 }
 
 let lastDepth = null;
@@ -1189,7 +1331,8 @@ function slideIn(el, cls) {
 
 function render() {
   setBadge();
-  if (state.reviewId) renderPush();
+  if (state.termId) renderTermHead();
+  else if (state.reviewId) renderPush();
   else if (state.openId) renderSession();
   else if (location.hash.startsWith('#s=')) renderSpace();
   else renderHerd();
@@ -1201,7 +1344,8 @@ function toast(msg, action, ms) {
   t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action.label)}</button>` : ''}`;
   if (action) $('button', t).onclick = () => { t.hidden = true; action.run(); };
   // Sit just above the reply bar in the session view, so it doesn't cover the queue.
-  t.style.bottom = state.openId ? `${$('#dock').offsetHeight + 10}px` : '';
+  const foot = state.openId ? $('#dock') : state.termId ? $('#t-foot') : null;
+  t.style.bottom = foot ? `${foot.offsetHeight + 10}px` : '';
   t.hidden = false;
   clearTimeout(toastT);
   toastT = setTimeout(() => { t.hidden = true; }, ms ?? (action ? 5000 : 2600));
@@ -1320,7 +1464,7 @@ document.addEventListener('contextmenu', e => {
 
 document.addEventListener('click', e => {
   if (pressed && e.target.closest(PRESSABLE)) { pressed = false; return; }
-  const el = e.target.closest('[data-space],[data-act],[data-done],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],[data-review],[data-file],.answer > *');
+  const el = e.target.closest('[data-space],[data-act],[data-done],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],[data-review],[data-file],[data-term],[data-tkey],.answer > *');
   if (!el) return;
   if (el.dataset.space) location.hash = `s=${encodeURIComponent(el.dataset.space)}`;
   else if (el.dataset.act) {
@@ -1338,6 +1482,8 @@ document.addEventListener('click', e => {
   else if (el.dataset.clear) clearSession(el.dataset.clear);
   else if (el.dataset.esc) act(el.dataset.esc, { keys: ['esc'], label: 'Esc' });
   else if (el.dataset.keys) act(state.openId, { keys: JSON.parse(el.dataset.keys), label: el.querySelector('b')?.textContent, quiet: 'quiet' in el.dataset });
+  else if (el.dataset.tkey) termKey(el.dataset.tkey);
+  else if (el.dataset.term) location.hash = `t=${encodeURIComponent(el.dataset.term)}`;
   else if (el.dataset.review) location.hash = `d=${encodeURIComponent(el.dataset.review)}`;
   else if (el.dataset.file !== undefined) {
     const { open } = state.review, f = el.dataset.file;
@@ -1354,6 +1500,14 @@ document.addEventListener('click', e => {
 });
 
 $('#back').onclick = () => { location.hash = spaceHash(state.agents.get(state.openId) || state.detail?.agent); };
+$('#t-back').onclick = () => { location.hash = `a=${encodeURIComponent(state.termId)}`; };
+$('#t-more').onclick = toggleEarlier;
+$('#t-wrap').onclick = () => { localSet('whistle.term', localGet('whistle.term') === 'exact' ? 'wrap' : 'exact'); renderTermHead(); $('#t-scroll').scrollTop = $('#t-scroll').scrollHeight; };
+$('#t-form').onsubmit = e => { e.preventDefault(); termType(); };
+$('#t-in').addEventListener('input', renderTermGo);
+// Keep the phone's keyboard up while you tap keys.
+$('#t-foot').addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) pollTerm(); });
 $('#ch-back').onclick = () => { location.hash = `a=${encodeURIComponent(state.reviewId)}`; };
 $('#ch-push').onclick = pushReviewed;
 $('#sp-back').onclick = () => { location.hash = ''; };

@@ -450,6 +450,22 @@ export class Hub extends EventEmitter {
     this.#nudge();
   }
 
+  // The pane as it looks right now, with colors. `lines` asks for scrollback as well; herdr may
+  // scroll the app in the pane to collect it, so that's for when you ask, never for polling.
+  async screen(id, { lines } = {}) {
+    const { agent, socket } = this.#target(id);
+    const r = await this.rpc(socket, 'agent.read', { target: agent.paneId, ...(lines ? { source: 'recent', lines } : { source: 'visible' }), format: 'ansi' });
+    return { text: r.read?.text ?? '' };
+  }
+
+  // Types into the pane as if at the keyboard: no Enter, and no check for an open menu,
+  // since the terminal view shows you where it lands.
+  async type(id, text) {
+    const { agent, socket } = this.#target(id);
+    await this.rpc(socket, 'pane.send_text', { pane_id: agent.paneId, text });
+    this.#nudge();
+  }
+
   async keys(id, keys) {
     const { agent, socket } = this.#target(id);
     await this.rpc(socket, 'agent.send_keys', { target: agent.paneId, keys });

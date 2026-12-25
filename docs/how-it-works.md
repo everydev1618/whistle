@@ -64,6 +64,8 @@ per pane, so Whistle polls `agent.list` on every session every 1.5s and diffs.
 | `GET /api/agents/:id/changes` | what a push from the agent's folder would send: `{ repo, name, branch, remote, files, more, commits, uncommitted, rev, push }`. With `?file=<path>`, that file's `{ patch, truncated, binary }`; only changed files can be asked for |
 | `POST /api/agents/:id/prompt` | `{ "text": "push it" }` → `agent.prompt` |
 | `POST /api/agents/:id/keys` | `{ "keys": ["esc"] }` → `agent.send_keys` |
+| `GET /api/agents/:id/screen` | `{ text }`: the visible screen with ANSI colors. `?lines=N` (up to 1000) adds scrollback |
+| `POST /api/agents/:id/type` | `{ "text" }` → `pane.send_text`: one line typed as is, no Enter |
 | `PATCH /api/agents/:id` | `{ "name" }` → `pane.rename`; the pane label is shown in place of Claude's title. An empty name clears it |
 | `DELETE /api/agents/:id` | `pane.close`: ends the Claude session; herdr closes the tab with its last pane |
 | `POST /api/agents/:id/queue` | `{ "text" }` → held until the agent finishes its turn, then sent |
@@ -97,6 +99,17 @@ Three layers, merged in this order (max 4, no repeats):
 
 In the session view a model button shows the prompt it will send; long-press any button to
 edit its text before sending.
+
+## Terminal
+
+The terminal page reads the pane's visible screen about once a second while it's open and on
+screen, and right after each key. `public/term.js` turns the ANSI colors into styled rows. Lines
+wrap to the phone by default; **Exact** keeps the pane's own layout and scrolls sideways.
+
+Earlier lines load once, when you ask, and pause the live view: to collect them herdr may scroll
+the app inside the pane, which you'd notice at the desk. Keys and text go out one at a time, in
+the order tapped, and if one fails the ones right behind it are dropped. Ctrl-C takes two taps.
+Typing here skips the open-menu check that prompts get, since you can see where it lands.
 
 ## Reviewing changes
 

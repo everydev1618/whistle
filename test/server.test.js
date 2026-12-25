@@ -418,3 +418,22 @@ test('GET /api/agents/:id/changes lists what a push would send, or one file of i
     assert.equal((await fetch(`${at}gone/changes`)).status, 404);
   } finally { s.close(); }
 });
+
+test('the terminal view: read the screen, type into it, and a key herdr does not know is a 400', async () => {
+  const asked = [];
+  hub.screen = async (id, opts) => { asked.push([id, opts]); return { text: 'hi' }; };
+  hub.type = async (id, text) => { asked.push([id, text]); };
+  const at = '/api/agents/' + encodeURIComponent('default/w1:p1');
+  assert.deepEqual(await (await fetch(`${base}${at}/screen`)).json(), { text: 'hi' });
+  await fetch(`${base}${at}/screen?lines=400`);
+  await fetch(`${base}${at}/screen?lines=999999`);
+  assert.deepEqual(asked.splice(0), [['default/w1:p1', {}], ['default/w1:p1', { lines: 400 }], ['default/w1:p1', { lines: 1000 }]]);
+  for (const bad of ['x', '-1', '0', '1.5']) assert.equal((await fetch(`${base}${at}/screen?lines=${bad}`)).status, 400, bad);
+  assert.equal((await post(`${at}/type`, { text: ' héllo ' })).status, 202);
+  assert.deepEqual(asked.splice(0), [['default/w1:p1', ' héllo ']]);
+  for (const text of ['', 5, 'a\nb', 'a\x1b[A', 'x'.repeat(4001)]) assert.equal((await post(`${at}/type`, { text })).status, 400, JSON.stringify(text).slice(0, 20));
+  assert.deepEqual(asked, []);
+  const keys = hub.keys;
+  hub.keys = async () => { throw new HerdrError('invalid_key', 'unsupported key bogus'); };
+  try { assert.equal((await post(`${at}/keys`, { keys: ['bogus'] })).status, 400); } finally { hub.keys = keys; }
+});

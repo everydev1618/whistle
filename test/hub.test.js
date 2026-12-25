@@ -35,7 +35,7 @@ function fakeRpc(state) {
     }
     if (method === 'pane.process_info') return { process_info: { foreground_processes: [{ pid: 7, argv0: 'claude', argv: ['claude'] }] } };
     if (method === 'agent.prompt' && params.wait && state.stalls > 0) { state.stalls--; throw new HerdrError('agent_prompt_stalled', 'no working state seen'); }
-    if (method === 'agent.prompt' || method === 'agent.send_keys') return { ok: true };
+    if (method === 'agent.prompt' || method === 'agent.send_keys' || method === 'pane.send_text') return { ok: true };
     if (method === 'agent.read') return { read: { text: fn.screen || '' } };
     throw new HerdrError('not_found', method);
   };
@@ -607,4 +607,29 @@ test('a slash command as the first prompt is sent once, since many never show as
   await hub.poll();
   await hub.newAgent('default/w1', { prompt: '/model opus' });
   assert.deepEqual(launchCalls(rpc), ['/model opus']);
+});
+
+test('the terminal view reads the visible screen in color, and older lines only when asked', async () => {
+  const rpc = fakeRpc({ 'w.sock': [raw('w2:p3', 'idle')] });
+  rpc.screen = '\x1b[31mhi';
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere' });
+  await hub.poll();
+  rpc.calls.length = 0;
+  assert.deepEqual(await hub.screen('work/w2:p3'), { text: '\x1b[31mhi' });
+  await hub.screen('work/w2:p3', { lines: 400 });
+  assert.deepEqual(rpc.calls, [
+    ['w.sock', 'agent.read', { target: 'w2:p3', source: 'visible', format: 'ansi' }],
+    ['w.sock', 'agent.read', { target: 'w2:p3', source: 'recent', lines: 400, format: 'ansi' }],
+  ]);
+  await assert.rejects(hub.screen('work/gone'), e => e.code === 'not_found');
+});
+
+test('typing goes to the pane as is, without Enter, even with a menu open', async () => {
+  const rpc = fakeRpc({ 'w.sock': [raw('w2:p3', 'idle')] });
+  const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere' });
+  await hub.poll();
+  rpc.calls.length = 0;
+  await hub.type('work/w2:p3', 'my own answer ');
+  assert.deepEqual(rpc.calls, [['w.sock', 'pane.send_text', { pane_id: 'w2:p3', text: 'my own answer ' }]]);
+  await assert.rejects(hub.type('work/gone', 'x'), e => e.code === 'not_found');
 });

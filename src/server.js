@@ -205,6 +205,20 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
         if (req.method === 'DELETE' && parts[3] === 'queue' && parts.length === 5) {
           return hub.unqueue(id, decodeURIComponent(parts[4])) ? send(res, 200, { ok: true }) : fail(res, 404, 'not_found', 'No such queued message.');
         }
+        if (req.method === 'GET' && parts[3] === 'screen' && parts.length === 4) {
+          const want = url.searchParams.get('lines');
+          if (want !== null && !/^[1-9]\d*$/.test(want)) return fail(res, 400, 'bad_lines', 'lines must be a whole number.');
+          return send(res, 200, await hub.screen(id, want ? { lines: Math.min(Number(want), 1000) } : {}));
+        }
+        if (req.method === 'POST' && parts[3] === 'type' && parts.length === 4) {
+          const { text } = await readJson(req);
+          // Keys go through /keys; control characters here could only be a surprise.
+          // eslint-disable-next-line no-control-regex
+          if (typeof text !== 'string' || !text || text.length > 4000 || /[\x00-\x1f\x7f]/.test(text)) return fail(res, 400, 'bad_text', 'text must be one line, at most 4000 characters.');
+          await hub.type(id, text);
+          log(`${who} → ${id} type ${said(text)}`);
+          return send(res, 202, { ok: true });
+        }
         if (req.method === 'POST' && parts[3] === 'keys') {
           const { keys } = await readJson(req);
           if (!Array.isArray(keys) || !keys.length || !keys.every(k => typeof k === 'string')) return fail(res, 400, 'bad_keys', 'keys must be a list of key names.');
@@ -218,7 +232,7 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
       if (e instanceof HerdrError) {
         // Actions that fail would otherwise only reach the phone; keep a trace here.
         if (req.method !== 'GET') log(`${req.headers['tailscale-user-login'] || 'local'} ${req.method} ${url.pathname} failed: ${e.code} ${e.message}`);
-        const code = STATUS_FOR[e.code] ?? (['too_large', 'bad_json', 'bad_queue', 'bad_image', 'bad_audio', 'bad_folder', 'bad_space', 'bad_repo'].includes(e.code) ? 400 : 502);
+        const code = STATUS_FOR[e.code] ?? (['invalid_key', 'too_large', 'bad_json', 'bad_queue', 'bad_image', 'bad_audio', 'bad_folder', 'bad_space', 'bad_repo'].includes(e.code) ? 400 : 502);
         return fail(res, code, e.code, e.message);
       }
       console.error(e);
