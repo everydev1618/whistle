@@ -3,6 +3,7 @@ import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgen
 import { marked } from './find.js';
 import { ansiRows, rowsHtml } from './term.js';
 import { patchRows, changesLine, pushButton } from './diff.js';
+import { Drafts, joined } from './drafts.js';
 import { withImages } from './attach.js';
 import { clip, copyClip } from './copy.js';
 import { browserSupport, currentSubscription, enable as enablePush, disable as disablePush, worker as pushWorker } from './push.js';
@@ -155,7 +156,7 @@ function updateReady() {
   if (safeToReload()) location.reload();
   else toast('Whistle was updated', { label: 'Reload', run: () => location.reload() }, 60_000);
 }
-const safeToReload = () => $('#rec').hidden && !$('#draft').value.trim() && !$('#t-in').value && !state.found && !attached.length && document.activeElement?.id !== 'draft' && !document.querySelector('.sheet:not([hidden])');
+const safeToReload = () => $('#rec').hidden && !$('#draft').value.trim() && !$('#t-in').value && !state.found && !anyPics() && document.activeElement?.id !== 'draft' && !document.querySelector('.sheet:not([hidden])');
 
 // The home-screen app has no browser pull-to-refresh, so do it here.
 function pullToRefresh(scroller) {
@@ -426,6 +427,7 @@ function workingCard(a) {
       <button class="open" data-open="${esc(a.id)}"><h2>${esc(a.title)}</h2></button>
       ${a.live ? `<div class="live"><span>▸</span><span>${esc(a.live)}</span></div>` : ''}
       ${a.queue?.length ? `<div class="next"><span>Next</span><span>${esc(a.queue[0].text)}</span>${a.queue.length > 1 ? `<span>+${a.queue.length - 1}</span>` : ''}</div>` : ''}
+      ${draftLine(a.id)}
       <div class="bar"><i></i></div>
       <div class="chips"><button class="chip ${state.stopArmed === a.id ? 'warn' : 'ghost'}" data-stop="${esc(a.id)}">${state.stopArmed === a.id ? 'Tap to stop' : 'Stop'}</button></div>
     </article>`;
@@ -559,6 +561,7 @@ function closeAgent(a) {
     run: async () => {
       try {
         await agentCall(a.id, 'DELETE');
+        drafts.set(a.id, '');
         if (state.openId === a.id) location.hash = spaceHash(a);
         toast(`Closed ${a.title || a.project}`);
       } catch (e) { toast(`Not closed: ${e.message}`, null, 5000); }
@@ -856,6 +859,11 @@ function newSpaceSheet({ prompt = '', plan = false } = {}) {
   name.focus();
 }
 
+function draftLine(id) {
+  const text = drafts.get(id);
+  return text ? `<div class="next draftline"><span>Draft</span><span>${esc(text.slice(0, 200))}</span></div>` : '';
+}
+
 function card(a) {
   const sent = state.sent.has(a.id);
   const body = a.question
@@ -869,6 +877,7 @@ function card(a) {
     ${finished && !sent ? '<div class="swipehint left">‹ Done</div>' : ''}
     <div class="meta">${pillHtml(a)}${sessionTag(a)}<span class="proj">${esc(a.project)}</span><span class="ago">${sent ? 'sent' : ago(a.endedAt)}</span></div>
     <button class="open" data-open="${esc(a.id)}"><h2>${esc(a.title)}</h2>${body}</button>
+    ${draftLine(a.id)}
     ${chips ? `<div class="chips">${chips}</div>` : ''}
   </article>`;
 }
@@ -1336,11 +1345,9 @@ function openSheet(el) {
   sheet.onclick = e => {
     const b = e.target.closest('button');
     if (!b) return;
-    const draft = $('#draft');
     const short = quote.length > 400 ? quote.slice(0, 400) + '…' : quote;
-    draft.value = `> ${short.replace(/\n/g, '\n> ')}\n\n${b.dataset.q}`;
+    setDraft(state.openId, joined(draft.value, `> ${short.replace(/\n/g, '\n> ')}\n\n${b.dataset.q}`));
     closeSheet();
-    grow(draft);
     draft.focus();
     draft.setSelectionRange(draft.value.length, draft.value.length);
   };
@@ -1392,7 +1399,8 @@ function route() {
   const termId = tm ? decodeURIComponent(tm[1]) : null;
   const reviewId = rv ? decodeURIComponent(rv[1]) : null;
   closeSheet();
-  if (id !== state.openId) { state.detail = id ? state.details.get(id) ?? null : null; state.showAllTurns = false; state.openStrips.clear(); delete $('#s-scroll').dataset.seen; $('#s-body').innerHTML = ''; }
+  const moved = id !== state.openId;
+  if (moved) { state.detail = id ? state.details.get(id) ?? null : null; state.showAllTurns = false; state.openStrips.clear(); delete $('#s-scroll').dataset.seen; $('#s-body').innerHTML = ''; }
   state.openId = id;
   if (id && state.jump?.id === id) { state.showAllTurns = true; state.wholeId = id; }
   else if (state.wholeId !== id) { state.wholeId = null; state.jump = null; state.hit = null; }
@@ -1416,6 +1424,7 @@ function route() {
   $('#changes').hidden = !reviewId;
   $('#space').hidden = !sp;
   $('#session').hidden = !id;
+  if (moved) { draft.value = id ? drafts.get(id) : ''; grow(draft); renderAttached(); } // each agent has its own
   render();
   if (reviewId) renderReview();
   if (id) loadDetail({ fresh: state.jump?.id === id });
@@ -1547,11 +1556,9 @@ document.addEventListener('pointerdown', e => {
     pressed = true;
     if (state.openId !== a.id) location.hash = `a=${encodeURIComponent(a.id)}`;
     setTimeout(() => {
-      const d = $('#draft');
-      d.value = chip.text;
-      grow(d);
-      d.focus();
-      d.setSelectionRange(d.value.length, d.value.length);
+      setDraft(a.id, joined(drafts.get(a.id), chip.text));
+      draft.focus();
+      draft.setSelectionRange(draft.value.length, draft.value.length);
     }, 0);
   }, 450);
 });
@@ -1642,12 +1649,21 @@ $('#bell').onclick = () => togglePush();
 $('#hidden-t').onclick = () => { state.showHidden = !state.showHidden; renderHerd(); };
 window.addEventListener('hashchange', route);
 
+// The box shows the open agent's draft. Every change is saved under that agent.
 const draft = $('#draft');
-draft.addEventListener('input', () => grow(draft));
+const drafts = new Drafts((() => { try { return localStorage; } catch { return null; } })());
+function setDraft(id, text) {
+  drafts.set(id, text);
+  if (state.openId === id) { draft.value = text; grow(draft); }
+}
+draft.addEventListener('input', () => { grow(draft); if (state.openId) drafts.set(state.openId, draft.value); });
 draft.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); } });
 // ---------- screenshots ----------
 // Picked or pasted images wait as thumbnails above the composer and go up when you send.
-let attached = []; // [{ blob, url }]
+const pics = new Map(); // agentId -> [{ blob, url }]. Not saved: they're gone if the app closes.
+const picsOf = id => pics.get(id) ?? [];
+const anyPics = () => [...pics.values()].some(list => list.length);
+const uploading = new Set(); // agents whose screenshots are going up, so a second tap can't send them twice
 const READABLE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
 // iPhone photos can be HEIC, which the agent can't read; redraw anything else as JPEG.
@@ -1659,24 +1675,25 @@ async function readable(file) {
   return new Promise((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('could not convert image'))), 'image/jpeg', 0.9));
 }
 
-async function attach(files) {
+async function attach(files, id = state.openId) { // converting takes a while, and you may move on
   for (const f of files) {
     if (!f.type.startsWith('image/')) continue;
     try {
       const blob = await readable(f);
-      attached.push({ blob, url: URL.createObjectURL(blob) });
+      pics.set(id, [...picsOf(id), { blob, url: URL.createObjectURL(blob) }]);
     } catch { toast(`Couldn't read ${f.name || 'that image'}.`); }
   }
   renderAttached();
 }
 
-function renderAttached(sending = false) {
-  $('#s-attached').innerHTML = attached.map((a, i) => `<div class="thumb${sending ? ' sending' : ''}"><img src="${a.url}" alt="Screenshot ${i + 1}">${sending ? '' : `<button type="button" class="tx" data-detach="${i}" aria-label="Remove screenshot ${i + 1}">✕</button>`}</div>`).join('');
+function renderAttached() {
+  const sending = uploading.has(state.openId);
+  $('#s-attached').innerHTML = picsOf(state.openId).map((a, i) => `<div class="thumb${sending ? ' sending' : ''}"><img src="${a.url}" alt="Screenshot ${i + 1}">${sending ? '' : `<button type="button" class="tx" data-detach="${i}" aria-label="Remove screenshot ${i + 1}">✕</button>`}</div>`).join('');
 }
 
-function clearAttached() {
-  attached.forEach(a => URL.revokeObjectURL(a.url));
-  attached = [];
+function dropPics(id, gone) {
+  gone.forEach(a => URL.revokeObjectURL(a.url));
+  pics.set(id, picsOf(id).filter(a => !gone.includes(a)));
   renderAttached();
 }
 
@@ -1692,9 +1709,7 @@ $('#files').addEventListener('change', e => { attach([...e.target.files]); e.tar
 $('#s-attached').addEventListener('click', e => {
   const b = e.target.closest('[data-detach]');
   if (!b) return;
-  const [gone] = attached.splice(Number(b.dataset.detach), 1);
-  URL.revokeObjectURL(gone.url);
-  renderAttached();
+  dropPics(state.openId, [picsOf(state.openId)[Number(b.dataset.detach)]].filter(Boolean));
 });
 draft.addEventListener('paste', e => {
   const imgs = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
@@ -1703,29 +1718,30 @@ draft.addEventListener('paste', e => {
   attach(imgs);
 });
 
-let uploading = false; // screenshots stay attached until they're up, so a second tap would send them twice
 $('#composer').addEventListener('submit', async e => {
   e.preventDefault();
-  if (uploading) return toast('Still sending the last one…');
-  const typed = draft.value.trim();
-  if ((!typed && !attached.length) || !state.openId) return;
-  const before = draft.value;
+  const id = state.openId;
+  if (!id) return;
+  if (uploading.has(id)) return toast('Still sending the last one…');
+  const before = draft.value, typed = before.trim(), shots = picsOf(id);
+  if (!typed && !shots.length) return;
+  // The box empties now, but the draft stays saved until the message is really on its way.
+  drafts.set(id, before);
   draft.value = '';
   grow(draft);
-  const id = state.openId;
   const queuing = state.agents.get(id)?.status === 'working';
-  if (!attached.length) {
+  const optimistic = !shots.length;
+  if (optimistic) {
     if (!queuing) { showPending(id, typed); state.sent.add(id); }
     toast(queuing ? 'Queued. It sends when this turn finishes.' : 'Sent');
     renderSession();
   }
-  const optimistic = !attached.length;
   try {
     let text = typed;
-    if (attached.length) {
-      uploading = true;
-      renderAttached(true);
-      text = withImages(typed, await Promise.all(attached.map(a => upload(a.blob))));
+    if (shots.length) {
+      uploading.add(id);
+      renderAttached();
+      text = withImages(typed, await Promise.all(shots.map(a => upload(a.blob))));
     }
     if (queuing) {
       await api(`/api/agents/${encodeURIComponent(id)}/queue`, { text });
@@ -1736,16 +1752,20 @@ $('#composer').addEventListener('submit', async e => {
       state.sent.add(id);
       if (!optimistic) toast('Sent');
     }
-    clearAttached();
+    uploading.delete(id);
+    dropPics(id, shots);
+    // Unless you've typed something new meanwhile. Left and came back? Then the box shows it again; empty that too.
+    if (drafts.get(id) === before) setDraft(id, '');
   } catch (err) {
+    uploading.delete(id);
     state.sent.delete(id);
     if (state.pending?.id === id) state.pending = null;
-    renderSession();
-    draft.value = before;
-    grow(draft);
+    const since = drafts.get(id);
+    setDraft(id, since === before || !since ? before : joined(before, since)); // back where it was written, not in what's open now
+    render();
     renderAttached();
-    toast(notSent(err));
-  } finally { uploading = false; }
+    toast(state.openId === id ? notSent(err) : `${notSent(err).replace(/[.\s]*$/, '.')} It's saved as a draft for ${state.agents.get(id)?.project || 'that agent'}.`);
+  }
 });
 
 // ---------- hold to talk ----------

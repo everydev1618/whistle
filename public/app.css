@@ -197,6 +197,7 @@ code { font-family: var(--f-mono); font-size: .86em }
 .diff pre { margin: 0; padding: 6px 0; overflow-x: auto; line-height: 1.55 }
 .diff pre div { padding: 0 10px; white-space: pre; min-height: 1.55em }
 .diff .k { color: var(--muted); background: var(--idle-soft); font-size: 10.5px }
+.draftline { color: var(--muted) } .draftline span:first-child { color: var(--blocked) }
 /* search */
 .find { display: flex; gap: 10px; align-items: center; margin: 0 }
 .find input { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; background: var(--card); color: var(--ink) }

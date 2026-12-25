@@ -101,6 +101,13 @@ Three layers, merged in this order (max 4, no repeats):
 In the session view a model button shows the prompt it will send; long-press any button to
 edit its text before sending.
 
+## Drafts
+
+`public/drafts.js` keeps unsent text per agent in the phone's local storage, saved on every change,
+for 14 days and up to 50 agents. Sending empties the box at once but forgets the draft only when the Mac
+accepts the message; if that fails, the text goes back to the agent it was written for, even if you've
+moved on. Screenshots also belong to one agent, but only until the app closes.
+
 ## Search
 
 `src/search.js` looks through each open agent's whole transcript: your messages, Claude's final answer

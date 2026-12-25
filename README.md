@@ -117,6 +117,8 @@ answer, and the last changes it made.
 - **Questions** show up as buttons. Tap one to answer. When an agent asks several questions at
   once, you'll see each one in turn, then a final Submit.
 - **Screenshots:** the picture button attaches images from your phone, and the agent reads them.
+- **Drafts:** what you type is saved as you go, separately for each agent, even if the phone closes the
+  app. Cards show a **Draft** line until you send it. Attached screenshots aren't saved this way.
 - **Review changes** shows everything a push would send: commits not pushed yet, uncommitted edits
   and new files, whoever made them. Tap a file for its diff, then push from the bottom of the page.
   If anything changed since you looked, it shows you the new state instead of pushing.
