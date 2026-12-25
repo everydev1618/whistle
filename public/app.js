@@ -181,12 +181,13 @@ function pullToRefresh(scroller) {
 
 // ---------- actions ----------
 // Optimistic: the card dims and the toast shows on the tap, and undo if herdr says no.
+// In the agent's own conversation there's no toast: your message shows up there itself.
 async function act(id, chip) {
   const a = state.agents.get(id);
   navigator.vibrate?.(8);
   state.sent.add(id);
   if (chip.text) showPending(id, chip.text);
-  if (!chip.quiet) toast(`Sent to ${a?.project || 'agent'}: ${chip.label || chip.text}`);
+  if (!chip.quiet && state.openId !== id) toast(`Sent to ${a?.project || 'agent'}: ${chip.label || chip.text}`);
   render();
   try {
     if (chip.keys) await api(`/api/agents/${encodeURIComponent(id)}/keys`, { keys: chip.keys });
@@ -1753,7 +1754,6 @@ $('#composer').addEventListener('submit', async e => {
   const optimistic = !shots.length;
   if (optimistic) {
     if (!queuing) { showPending(id, typed); state.sent.add(id); }
-    toast(queuing ? 'Queued. It sends when this turn finishes.' : 'Sent');
     renderSession();
   }
   try {
@@ -1765,12 +1765,12 @@ $('#composer').addEventListener('submit', async e => {
     }
     if (queuing) {
       await api(`/api/agents/${encodeURIComponent(id)}/queue`, { text });
-      if (!optimistic) toast('Queued. It sends when this turn finishes.');
+      if (state.openId !== id) toast(`Queued for ${state.agents.get(id)?.project || 'agent'}`); // you left while it uploaded
     } else {
       if (!optimistic) { showPending(id, typed || 'Screenshot', text); render(); }
       await api(`/api/agents/${encodeURIComponent(id)}/prompt`, { text });
       state.sent.add(id);
-      if (!optimistic) toast('Sent');
+      if (state.openId !== id) toast(`Sent to ${state.agents.get(id)?.project || 'agent'}`);
     }
     uploading.delete(id);
     dropPics(id, shots);
