@@ -618,6 +618,11 @@ async function agentCall(id, method, body, query = '') {
   return data;
 }
 
+function renameAgent(id) {
+  const a = state.agents.get(id);
+  if (a) renameSheet(a);
+}
+
 function renameSheet(a) {
   closeSheet();
   const scrim = Object.assign(document.createElement('div'), { className: 'scrim' });
@@ -1746,8 +1751,10 @@ let pressT = null, pressed = false, px = 0, py = 0;
 document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - px, e.clientY - py) > 10) clearTimeout(pressT); });
 // Long-press a space or an agent card for its menu; a suggestion chip for its text in the draft.
 const AGENT_CARD = '.card[data-id],.starred[data-id]';
+// A tab in the strip of starred conversations: long-press to rename it.
+const STAR_TAB = '#s-switch [data-open]';
 const COPYABLE = '.answer > *,.you';
-const PRESSABLE = `[data-act],[data-space],${AGENT_CARD},${COPYABLE}`;
+const PRESSABLE = `[data-act],[data-space],${AGENT_CARD},${STAR_TAB},${COPYABLE}`;
 // Start loading an agent as soon as a finger lands on it, so it's there by the tap.
 document.addEventListener('pointerdown', e => {
   const open = e.target.closest('[data-open]');
@@ -1760,7 +1767,7 @@ document.addEventListener('pointerdown', e => {
   if (el.matches(COPYABLE) && (e.pointerType === 'mouse' || e.target.closest('a'))) return clearTimeout(pressT);
   px = e.clientX; py = e.clientY;
   clearTimeout(pressT);
-  const menu = el.dataset.space ? () => spaceMenu(el.dataset.space) : el.matches(AGENT_CARD) ? () => agentMenu(el.dataset.id) : el.matches(COPYABLE) ? () => copySheet(el) : null;
+  const menu = el.dataset.space ? () => spaceMenu(el.dataset.space) : el.matches(AGENT_CARD) ? () => agentMenu(el.dataset.id) : el.matches(STAR_TAB) ? () => renameAgent(el.dataset.open) : el.matches(COPYABLE) ? () => copySheet(el) : null;
   if (menu) {
     pressT = setTimeout(() => { pressed = true; getSelection()?.removeAllRanges(); navigator.vibrate?.(10); menu(); }, 450);
     return;
@@ -1779,15 +1786,16 @@ document.addEventListener('pointerdown', e => {
   }, 450);
 });
 for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => clearTimeout(pressT));
-document.addEventListener('selectstart', e => { if (e.target.closest?.(`[data-space],${AGENT_CARD}`)) e.preventDefault(); });
+document.addEventListener('selectstart', e => { if (e.target.closest?.(`[data-space],${AGENT_CARD},${STAR_TAB}`)) e.preventDefault(); });
 document.addEventListener('contextmenu', e => {
   const native = e.target.closest(COPYABLE) && (e.target.closest('a') || matchMedia('(pointer: fine)').matches);
   if (e.target.closest(PRESSABLE) && !native) e.preventDefault();
-  // A mouse right-click on a space or an agent card opens its menu too.
+  // A mouse right-click does the same as a long press on a space, an agent card or a starred tab.
   if (e.pointerType === 'touch' || pressed) return;
-  const sp = e.target.closest('[data-space]'), card = e.target.closest(AGENT_CARD);
+  const sp = e.target.closest('[data-space]'), card = e.target.closest(AGENT_CARD), tab = e.target.closest(STAR_TAB);
   if (sp) spaceMenu(sp.dataset.space);
   else if (card && !e.target.closest('.chip')) agentMenu(card.dataset.id);
+  else if (tab) renameAgent(tab.dataset.open);
 });
 
 // Letting go of a long press can count as a tap on whatever just opened under the finger. Drop that one tap.

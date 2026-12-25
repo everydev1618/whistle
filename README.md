@@ -95,8 +95,8 @@ spaces sit at the bottom as tiles.
 - **Search** finds open agents by name, space, what you or Claude said, and files changed, across every
   session. Use quotes for an exact phrase. Tap a match to open the conversation right there.
 - **Star** a conversation (the star at its top right, or long-press its card) to keep it at the top of
-  home. With two or more starred, a strip under the title switches straight between them. Tap the star
-  again when you're finished with it.
+  home. With two or more starred, a strip under the title switches straight between them;
+  long-press one there to rename it. Tap the star again when you're finished with it.
 - Tap a space to see its agents. **+ New agent** starts Claude in a new tab there right away. Tap **…** next
   to it to set a name or a first message, or under **Works in** to give it **its own copy** of the
   project so it can't trip over the others (see below).
