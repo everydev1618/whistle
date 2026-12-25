@@ -385,7 +385,9 @@ export class Hub extends EventEmitter {
   async newAgent(spaceId, { label = '', prompt = '', plan = false, copy = null } = {}) {
     const space = this.#space(spaceId);
     const socket = this.#socketFor(space);
-    const name = label.trim() || prompt.trim().split(/\s+/).slice(0, 4).join(' ') || 'agent';
+    // With nothing to name it from, the tab stays unnamed, so the title is Claude's own once it has one.
+    const named = label.trim() || prompt.trim().split(/\s+/).slice(0, 4).join(' ');
+    const name = named || 'agent';
     let cwd = await this.#folderOf(space);
     if (copy?.make) cwd = (await this.gitCopies.make(cwd, name)).cwd;
     else if (copy) {
@@ -394,7 +396,7 @@ export class Hub extends EventEmitter {
       cwd = there.path;
     }
     let made;
-    try { made = await this.rpc(socket, 'tab.create', { workspace_id: space.workspaceId, ...(cwd ? { cwd } : {}), label: name }); } catch (e) {
+    try { made = await this.rpc(socket, 'tab.create', { workspace_id: space.workspaceId, ...(cwd ? { cwd } : {}), ...(named ? { label: named } : {}) }); } catch (e) {
       if (copy?.make) await this.gitCopies.remove(cwd).catch(() => {}); // nobody is in it
       throw e;
     }

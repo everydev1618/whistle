@@ -504,6 +504,17 @@ function renderSpace() {
   bindSwipes();
 }
 
+// One tap: Claude starts in the shared folder with nothing sent.
+async function quickAgent() {
+  const btn = $('#sp-new'), words = $('b', btn);
+  btn.disabled = true;
+  words.textContent = 'Starting Claude…';
+  try { await startAgent(state.spaceId, '', ''); } catch { /* startAgent said why */ }
+  btn.disabled = false;
+  words.textContent = 'New agent';
+}
+
+// The … next to it: name it, give it a first message, or pick where it works.
 function newAgentSheet(spaceId) {
   closeSheet();
   const sp = state.spaces.find(x => x.id === spaceId);
@@ -1852,7 +1863,8 @@ $('#ch-push').onclick = pushReviewed;
 $('#sp-back').onclick = () => { location.hash = ''; };
 $('#s-star').onclick = () => star(state.openId);
 $('#s-ttl').onclick = () => agentMenu(state.openId);
-$('#sp-new').onclick = () => newAgentSheet(state.spaceId);
+$('#sp-new').onclick = quickAgent;
+$('#sp-opts').onclick = () => newAgentSheet(state.spaceId);
 $('#new-space').onclick = newSpaceSheet;
 $('#bell').onclick = () => togglePush();
 $('#hidden-t').onclick = () => { state.showHidden = !state.showHidden; renderHerd(); };

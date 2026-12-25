@@ -96,8 +96,9 @@ spaces sit at the bottom as tiles.
 - **Star** a conversation (the star at its top right, or long-press its card) to keep it at the top of
   home. With two or more starred, a strip under the title switches straight between them. Tap the star
   again when you're finished with it.
-- Tap a space to see its agents. **+ New agent** opens a new Claude tab there. Under **Works in**, give it
-  **its own copy** of the project so it can't trip over the others (see below).
+- Tap a space to see its agents. **+ New agent** starts Claude in a new tab there right away. Tap **…** next
+  to it to set a name or a first message, or under **Works in** to give it **its own copy** of the
+  project so it can't trip over the others (see below).
 - The **+** at the top makes a new space from a folder in `~/Code`, a new repo, or a GitHub clone.
 - Long-press a space to hide it from home or delete it.
 - Tap an agent's title, or long-press its card, to rename it, mark it done, start a new session or close it.
@@ -131,7 +132,7 @@ space. Its cards say **Own copy**.
 - **Bring its work in** (tap the agent's title) asks the agent to commit, sort out conflicts, run the
   tests and merge into the shared folder. It's told not to push.
 - **Close** removes the copy and its branch once everything in it is merged. Otherwise the copy stays,
-  and **+ New agent** offers it so another agent can carry on there.
+  and the **…** next to **+ New agent** offers it so another agent can carry on there.
 
 Copies live in `.worktrees/<project>/` next to the project. Agents you start by talking use the shared folder.
 

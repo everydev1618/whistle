@@ -43,7 +43,10 @@
       <div class="ttl"><b id="sp-title"></b><span id="sp-sub"></span></div>
     </header>
     <div class="scroll" id="sp-scroll">
-      <button class="newagent" id="sp-new"><span>+</span> New agent</button>
+      <div class="newrow">
+        <button class="newagent" id="sp-new"><span>+</span> <b>New agent</b></button>
+        <button class="newagent opts" id="sp-opts" aria-label="New agent with a name, a first message or its own copy">…</button>
+      </div>
       <div class="cards" id="sp-list"></div>
     </div>
     <footer class="talk"><button class="holdtalk" id="sp-mic" aria-label="Hold to talk, or tap for hands-free, with a new agent"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg><span>Hold to talk<small>Tap for hands-free</small></span></button></footer>

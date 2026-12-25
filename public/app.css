@@ -126,8 +126,11 @@ code { font-family: var(--f-mono); font-size: .86em }
 .tile .st .d-wk { color: var(--working) }
 .tile .st .d-wk::before { animation: pulse 1.1s infinite }
 .tile .ft { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums }
-.newagent { width: 100%; margin: 14px 0 10px; border: 1.5px dashed var(--line); background: none; border-radius: 16px; padding: 12px; font-weight: 700; color: var(--accent); display: flex; gap: 8px; justify-content: center; align-items: center }
+.newrow { display: flex; gap: 8px; margin: 14px 0 10px }
+.newagent { flex: 1; border: 1.5px dashed var(--line); background: none; border-radius: 16px; padding: 12px; font-weight: 700; color: var(--accent); display: flex; gap: 8px; justify-content: center; align-items: center }
 .newagent span { font-size: 19px; line-height: 1 }
+.newagent.opts { flex: none; width: 52px }
+.newagent:disabled { opacity: .6 }
 .sheet.make .ct { font-size: 17px }
 .sheet.make label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-top: 4px }
 .sheet.make input, .sheet.make textarea, .sheet.make select { font: inherit; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; background: var(--card); color: var(--ink); width: 100%; resize: none }

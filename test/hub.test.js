@@ -284,14 +284,14 @@ test('a new agent opens a tab in the space, in its folder, starts Claude and sen
   ]);
 });
 
-test('a new agent with no name is named from its prompt, and an empty prompt sends nothing', async () => {
+test('a new agent with no name is named from its prompt; with no prompt either, the tab stays unnamed and nothing is sent', async () => {
   const state = { 'd.sock': [], spaces: { 'd.sock': [{ workspace_id: 'w1', label: 'proj', number: 1, tab_count: 0 }] } };
   const rpc = fakeRpc(state);
   const hub = new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', pauseMs: 0 });
   await hub.poll();
   await hub.newAgent('default/w1', { label: '', prompt: '' });
   const create = rpc.calls.find(c => c[1] === 'tab.create');
-  assert.deepEqual(create[2], { workspace_id: 'w1', label: 'agent' }, 'no folder known, so herdr picks');
+  assert.deepEqual(create[2], { workspace_id: 'w1' }, 'no folder known, so herdr picks; no tab name, so Claude\'s title shows');
   assert.equal(rpc.calls.find(c => c[1] === 'agent.start')[2].name, 'agent-t9');
   assert.equal(rpc.calls.some(c => c[1] === 'agent.prompt'), false);
   await hub.newAgent('default/w1', { prompt: 'Fix the login bug on mobile please' });
