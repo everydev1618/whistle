@@ -2,6 +2,7 @@
 // worded the way the user words things (see vocab.js).
 // A button sends either `text` as a prompt or `keys` as key presses.
 import { DEFAULT_VOCAB } from './vocab.js';
+import { copyOf } from './copies.js';
 
 const PUSHED = /\b(pushed|committed)\b/i;
 const DEPLOYED = /\b(deployed|shipped|live at)\b/i;
@@ -41,7 +42,7 @@ export function suggest({ status, question, transcript, cwd, vocab = DEFAULT_VOC
 
   const out = offerButtons(last.answer);
   if (Object.keys(last.files).length) {
-    const deploy = vocab.deployByProject?.[cwd];
+    const deploy = copyOf(cwd) ? null : vocab.deployByProject?.[cwd]; // a copy's branch isn't what you ship
     if (!PUSHED.test(last.answer) && !DEPLOYED.test(last.answer)) out.push({ label: cap(vocab.push), text: vocab.push });
     else if (deploy && !DEPLOYED.test(last.answer)) out.push({ label: cap(deploy), text: deploy });
   }

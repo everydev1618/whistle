@@ -19,6 +19,7 @@ import { suggest, mergeSuggestions } from './suggest.js';
 import { DEFAULT_VOCAB } from './vocab.js';
 import { diffAgents } from './state.js';
 import { searchDocs, searchable } from './search.js';
+import { copyOf, homeFolder, makeCopy, listCopies, copyState, removeCopy } from './copies.js';
 
 const EMPTY = { lastPrompt: null, summary: null, live: null, steps: 0, files: 0, endedAt: null, question: null, suggestions: [] };
 
@@ -73,8 +74,9 @@ export class Hub extends EventEmitter {
   #handoff = new Map(); // id -> { sentAt, sawWorking } after sending a queued message
   #noAgentSince = new Map(); // id -> when a queued-for pane was first seen with herdr's launch still pending
 
-  constructor({ sessions, rpc = defaultRpc, claudeDir, intervalMs = 1500, vocab = DEFAULT_VOCAB, nextSteps = null, queue = null, recheckMs = 10_000, pauseMs = 300, nudgeMs = 150, detectMs = 8000, staleLaunchMs = 5 * 60_000 }) {
+  constructor({ sessions, rpc = defaultRpc, claudeDir, intervalMs = 1500, vocab = DEFAULT_VOCAB, nextSteps = null, queue = null, recheckMs = 10_000, pauseMs = 300, nudgeMs = 150, detectMs = 8000, staleLaunchMs = 5 * 60_000, copies = { make: makeCopy, list: listCopies, state: copyState, remove: removeCopy } }) {
     super();
+    this.gitCopies = copies;
     this.nudgeMs = nudgeMs;
     this.pauseMs = pauseMs;
     this.detectMs = detectMs;
@@ -350,17 +352,50 @@ export class Hub extends EventEmitter {
     this.#nudge();
   }
 
+  #space(spaceId) {
+    const space = this.#spaces.find(s => s.id === spaceId);
+    if (!space) throw new HerdrError('not_found', `No space ${spaceId}`);
+    return space;
+  }
+
+  // The folder a space's agents share, even when the first one is in its own copy.
+  async #folderOf(space) {
+    const { panes = [] } = await this.rpc(this.#socketFor(space), 'pane.list', { workspace_id: space.workspaceId });
+    const shared = panes.filter(p => p.cwd && !copyOf(p.cwd));
+    return homeFolder((shared.find(p => p.agent) || shared[0] || panes.find(p => p.agent) || panes[0])?.cwd);
+  }
+
+  async copies(spaceId) { return this.gitCopies.list(await this.#folderOf(this.#space(spaceId))); }
+
+  // What an agent's copy holds, and how many other agents are in it.
+  async copyState(id) {
+    const { agent } = this.#target(id);
+    const root = copyOf(agent.cwd)?.root;
+    if (!root) throw new HerdrError('not_found', "This agent isn't in its own copy.");
+    const others = [...this.#raw.values()].filter(a => a.id !== id && copyOf(a.cwd)?.root === root).length;
+    return { ...await this.gitCopies.state(agent.cwd), others };
+  }
+
   // Opens a tab in the space, in the folder its agents already work in, starts
   // Claude there and sends the first prompt. Returns the new agent's id.
   // plan: start Claude in plan mode (a brainstorm), so it can't change anything until you approve.
-  async newAgent(spaceId, { label = '', prompt = '', plan = false } = {}) {
-    const space = this.#spaces.find(s => s.id === spaceId);
-    if (!space) throw new HerdrError('not_found', `No space ${spaceId}`);
+  // copy: { make: true } gives it its own copy of the project, { name } puts it in one that's there.
+  async newAgent(spaceId, { label = '', prompt = '', plan = false, copy = null } = {}) {
+    const space = this.#space(spaceId);
     const socket = this.#socketFor(space);
     const name = label.trim() || prompt.trim().split(/\s+/).slice(0, 4).join(' ') || 'agent';
-    const { panes = [] } = await this.rpc(socket, 'pane.list', { workspace_id: space.workspaceId });
-    const cwd = panes.find(p => p.agent)?.cwd || panes[0]?.cwd;
-    const made = await this.rpc(socket, 'tab.create', { workspace_id: space.workspaceId, ...(cwd ? { cwd } : {}), label: name });
+    let cwd = await this.#folderOf(space);
+    if (copy?.make) cwd = (await this.gitCopies.make(cwd, name)).cwd;
+    else if (copy) {
+      const there = (await this.gitCopies.list(cwd)).copies?.find(c => c.name === copy.name);
+      if (!there) throw new HerdrError('not_found', `The copy ${copy.name} is gone.`);
+      cwd = there.path;
+    }
+    let made;
+    try { made = await this.rpc(socket, 'tab.create', { workspace_id: space.workspaceId, ...(cwd ? { cwd } : {}), label: name }); } catch (e) {
+      if (copy?.make) await this.gitCopies.remove(cwd).catch(() => {}); // nobody is in it
+      throw e;
+    }
     const pane = made.root_pane.pane_id;
     return { id: `${space.session}/${pane}`, ...await this.#launch(socket, `${space.session}/${pane}`, agentName(name, made.tab.tab_id), pane, prompt, plan) };
   }
@@ -384,8 +419,7 @@ export class Hub extends EventEmitter {
 
   // Closes the herdr workspace, which ends every pane in it.
   async closeSpace(spaceId) {
-    const space = this.#spaces.find(s => s.id === spaceId);
-    if (!space) throw new HerdrError('not_found', `No space ${spaceId}`);
+    const space = this.#space(spaceId);
     await this.rpc(this.#socketFor(space), 'workspace.close', { workspace_id: space.workspaceId });
     this.poll().catch(() => {});
   }
@@ -474,10 +508,19 @@ export class Hub extends EventEmitter {
   }
 
   // Ends the agent's Claude session by closing its pane; herdr drops the tab with its last pane.
-  async closeAgent(id) {
+  // removeCopy: also remove its copy of the project. Refuses, closing nothing, if that would
+  // lose work or pull the folder out from under another agent.
+  async closeAgent(id, { removeCopy: remove = false } = {}) {
     const { agent, socket } = this.#target(id);
+    if (remove) {
+      const c = await this.copyState(id);
+      if (c.files || c.commits || c.others) throw new HerdrError('copy_in_use', 'Something changed in its copy since you looked, so nothing was closed. Try again.');
+    }
     await this.rpc(socket, 'pane.close', { pane_id: agent.paneId });
     this.#nudge();
+    if (!remove) return {};
+    await new Promise(r => setTimeout(r, this.pauseMs)); // let what ran there stop first
+    try { await this.gitCopies.remove(agent.cwd); return { removed: true }; } catch (e) { return { removed: false, why: e.message }; }
   }
 
   // The pane as it looks right now, with colors. `lines` asks for scrollback as well; herdr may

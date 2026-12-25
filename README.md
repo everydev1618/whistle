@@ -93,7 +93,8 @@ spaces sit at the bottom as tiles.
 
 - **Search** finds open agents by name, space, what you or Claude said, and files changed, across every
   session. Use quotes for an exact phrase. Tap a match to open the conversation right there.
-- Tap a space to see its agents. **+ New agent** opens a new Claude tab there.
+- Tap a space to see its agents. **+ New agent** opens a new Claude tab there. Under **Works in**, give it
+  **its own copy** of the project so it can't trip over the others (see below).
 - The **+** at the top makes a new space from a folder in `~/Code`, a new repo, or a GitHub clone.
 - Long-press a space to hide it from home or delete it.
 - Tap an agent's title, or long-press its card, to rename it, mark it done, start a new session or close it.
@@ -115,6 +116,21 @@ finished and you haven't looked yet, and **Asking** means it's waiting on you.
   the agent finishes its turn.
 
 <br clear="right">
+
+### Own copies
+
+Agents in a space share one folder, so two of them can edit the same file or commit each other's
+work. An agent with its **own copy** works in a separate folder on its own git branch, in the same
+space. Its cards say **Own copy**.
+
+- A copy starts from the last commit, so uncommitted edits in the shared folder aren't in it. Ignored
+  `.env` files are copied along; dependencies such as `node_modules` aren't.
+- **Bring its work in** (tap the agent's title) asks the agent to commit, sort out conflicts, run the
+  tests and merge into the shared folder. It's told not to push.
+- **Close** removes the copy and its branch once everything in it is merged. Otherwise the copy stays,
+  and **+ New agent** offers it so another agent can carry on there.
+
+Copies live in `.worktrees/<project>/` next to the project. Agents you start by talking use the shared folder.
 
 ### Conversations
 

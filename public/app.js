@@ -4,6 +4,7 @@ import { activity } from './activity.js';
 import { marked } from './find.js';
 import { ansiRows, rowsHtml } from './term.js';
 import { patchRows, changesLine, pushButton } from './diff.js';
+import { whereOptions, closeCopy, bringPrompt, holds } from './own.js';
 import { Drafts, joined } from './drafts.js';
 import { withImages, splitImages, oneLine } from './attach.js';
 import { clip, copyClip } from './copy.js';
@@ -251,12 +252,12 @@ function clearSession(id) {
   });
 }
 
-function confirmSheet({ title, body, label, run }) {
+function confirmSheet({ title, body, label, run, danger = true }) {
   closeSheet();
   const scrim = Object.assign(document.createElement('div'), { className: 'scrim' });
   const sheet = Object.assign(document.createElement('div'), { className: 'sheet confirm' });
   sheet.innerHTML = `<b class="ct">${esc(title)}</b><p>${esc(body)}</p>
-    <button class="danger" data-ok>${esc(label)}</button>
+    <button class="${danger ? 'danger' : 'go'}" data-ok>${esc(label)}</button>
     <button data-cancel>Cancel</button>`;
   scrim.onclick = closeSheet;
   sheet.onclick = e => {
@@ -303,7 +304,7 @@ const inFilter = x => activeFilter() === 'all' || x.session === activeFilter();
 // The agent's folder, unless you're in a space of the same name, whose heading already says it.
 function projTag(a) {
   const here = state.spaceId && state.spaces.find(x => x.id === state.spaceId)?.label;
-  return here && here.toLowerCase() === a.project.toLowerCase() ? '' : `<span class="proj">${esc(a.project)}</span>`;
+  return (here && here.toLowerCase() === a.project.toLowerCase() ? '' : `<span class="proj">${esc(a.project)}</span>`) + (a.copy ? '<span class="tag">Own copy</span>' : '');
 }
 const spaceHash = a => (a?.spaceId ? `s=${encodeURIComponent(a.spaceId)}` : '');
 
@@ -459,17 +460,30 @@ function newAgentSheet(spaceId) {
     <input id="na-label" placeholder="e.g. Pricing page (the tab name in herdr)" autocomplete="off" maxlength="40">
     <label for="na-prompt">First message</label>
     <textarea id="na-prompt" placeholder="What should it work on? Leave empty to just start Claude."></textarea>
+    <label for="na-where" hidden>Works in</label>
+    <select id="na-where" hidden></select>
+    <p class="note" id="na-note" hidden></p>
     <button class="go" type="submit">Start Claude</button>
     <button type="button" data-cancel>Cancel</button>`;
   scrim.onclick = closeSheet;
   $('[data-cancel]', sheet).onclick = closeSheet;
+  const where = $('#na-where', sheet), note = $('#na-note', sheet);
+  api(`/api/spaces/${encodeURIComponent(spaceId)}/copies`).then(list => {
+    const options = whereOptions(list, [...state.agents.values()].filter(a => a.spaceId === spaceId));
+    if (!options) return; // not a git repo: only the shared folder
+    where.innerHTML = options.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('');
+    where.onchange = () => { note.textContent = options.find(o => o.value === where.value).note; note.hidden = !note.textContent; };
+    where.onchange();
+    where.hidden = $('label[for=na-where]', sheet).hidden = false;
+  }).catch(() => {});
   sheet.onsubmit = async e => {
     e.preventDefault();
     const go = $('.go', sheet);
     go.disabled = true;
     go.textContent = 'Starting Claude…';
+    const copy = where.value === 'new' ? { make: true } : where.value.startsWith('copy:') ? { name: where.value.slice(5) } : null;
     try {
-      await startAgent(spaceId, $('#na-label').value, $('#na-prompt').value, closeSheet);
+      await startAgent(spaceId, $('#na-label').value, $('#na-prompt').value, closeSheet, { copy });
     } catch {
       go.disabled = false;
       go.textContent = 'Start Claude';
@@ -484,9 +498,9 @@ function newAgentSheet(spaceId) {
 const LAUNCH_MS = 60_000;
 
 // A new Claude tab in the space, opened once herdr reports it. Throws after telling you why.
-async function startAgent(spaceId, label, prompt, started = () => {}, { plan = false } = {}) {
+async function startAgent(spaceId, label, prompt, started = () => {}, { plan = false, copy = null } = {}) {
   try {
-    const { id, waiting } = await api(`/api/spaces/${encodeURIComponent(spaceId)}/agents`, { label, prompt, ...(plan ? { plan } : {}) }, { timeoutMs: LAUNCH_MS });
+    const { id, waiting } = await api(`/api/spaces/${encodeURIComponent(spaceId)}/agents`, { label, prompt, ...(plan ? { plan } : {}), ...(copy ? { copy } : {}) }, { timeoutMs: LAUNCH_MS });
     started();
     if (waiting) toast(startupNote(prompt), null, 6000);
     else if (prompt.trim()) showPending(id, prompt.trim());
@@ -512,6 +526,7 @@ function agentMenu(id) {
     <button data-m="rename">Rename…<small>${a.name ? 'Clear the name to go back to the tab\'s name, or Claude\'s title.' : 'Names the pane, here and in herdr. The herdr tab keeps its own name.'}</small></button>
     ${finished && !isDone(a, state.marks) ? '<button data-m="done">Mark done<small>Off your list until it does something new.</small></button>' : ''}
     ${finished ? '<button data-m="clear">New session<small>Clears the conversation (/clear) in the same tab.</small></button>' : ''}
+    ${a.copy && a.status !== 'blocked' ? '<button data-m="bring">Bring its work in…<small>Asks it to merge its branch into the shared folder.</small></button>' : ''}
     <button data-m="close" class="del">Close…<small>Ends this Claude session and closes its tab in herdr.</small></button>
     <button data-m="cancel">Cancel</button>`;
   scrim.onclick = closeSheet;
@@ -523,14 +538,17 @@ function agentMenu(id) {
     else if (m === 'rename') renameSheet(a);
     else if (m === 'done') markDone(a.id);
     else if (m === 'clear') clearSession(a.id);
+    else if (m === 'bring') bringIn(a);
     else if (m === 'close') closeAgent(a);
   };
   document.body.append(scrim, sheet);
 }
 
-async function agentCall(id, method, body) {
-  const r = await fetch(`/api/agents/${encodeURIComponent(id)}`, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error?.message || `HTTP ${r.status}`);
+async function agentCall(id, method, body, query = '') {
+  const r = await fetch(`/api/agents/${encodeURIComponent(id)}${query}`, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error?.message || `HTTP ${r.status}`);
+  return data;
 }
 
 function renameSheet(a) {
@@ -559,17 +577,42 @@ function renameSheet(a) {
   input.select();
 }
 
-function closeAgent(a) {
+// Ask an agent in its own copy to merge its branch. The agent does it, so it can sort out conflicts.
+async function bringIn(a) {
+  let c;
+  try { c = await api(copyUrl(a.id)); } catch (e) { return toast(`Couldn't read its copy: ${e.message}`); }
+  if (!c.into || !c.branch) return toast(`Can't do that from here: ${c.into ? 'its copy' : 'the shared folder'} isn't on a branch.`, null, 5000);
+  if (!holds(c)) return toast(a.status === 'working' ? `Nothing to bring in yet. It's still working.` : `Everything it did is already in ${c.into}.`);
+  const queue = state.agents.get(a.id)?.status === 'working';
+  confirmSheet({
+    title: `Bring ${c.branch} into ${c.into}?`,
+    body: `It has ${holds(c)} not in ${c.into}. ${queue ? 'When it finishes this turn, Claude' : 'Claude'} will commit, sort out any conflicts, run the tests and merge into the shared folder. Nothing gets pushed.`,
+    label: queue ? 'Queue the merge' : 'Merge it',
+    danger: false,
+    run: async () => {
+      if (!queue) return act(a.id, { text: bringPrompt(c), label: 'merge your branch' });
+      try { await api(`/api/agents/${encodeURIComponent(a.id)}/queue`, { text: bringPrompt(c) }); toast('Queued: merge your branch'); } catch (e) { toast(notSent(e)); }
+    },
+  });
+}
+
+const copyUrl = id => `/api/agents/${encodeURIComponent(id)}/copy`;
+
+async function closeAgent(a) {
+  let own = null;
+  if (a.copy) {
+    try { own = closeCopy(await api(copyUrl(a.id))); } catch { own = { remove: false, text: `Its copy, ${a.copy}, stays.` }; }
+  }
   confirmSheet({
     title: `Close ${a.title || a.project}?`,
-    body: `Ends this Claude session and closes its tab in herdr.${a.status === 'working' ? ' It is still working.' : ''} The conversation stays on disk, so claude --resume can bring it back.`,
-    label: 'Close session',
+    body: `Ends this Claude session and closes its tab in herdr.${a.status === 'working' ? ' It is still working.' : ''} The conversation stays on disk, so claude --resume can bring it back.${own ? ` ${own.text}` : ''}`,
+    label: own?.remove ? 'Close and remove its copy' : 'Close session',
     run: async () => {
       try {
-        await agentCall(a.id, 'DELETE');
+        const r = await agentCall(a.id, 'DELETE', null, own?.remove ? '?copy=remove' : '');
         drafts.set(a.id, '');
         if (state.openId === a.id) location.hash = spaceHash(a);
-        toast(`Closed ${a.title || a.project}`);
+        toast(r.why ? `Closed, but its copy stayed: ${r.why}` : `Closed ${a.title || a.project}`, null, r.why ? 6000 : undefined);
       } catch (e) { toast(`Not closed: ${e.message}`, null, 5000); }
     },
   });
@@ -1218,6 +1261,7 @@ function renderReview() {
     html = `<div class="chsum"><b>${l.files} <span class="a">+${l.added}</span> <span class="d">−${l.removed}</span></b><span>${esc(l.note)}</span></div>`;
     const others = [...state.agents.values()].filter(x => x.id !== id && x.cwd && x.cwd === a?.cwd).length;
     if (others) html += `<p class="why">${others === 1 ? 'Another agent works' : `${others} other agents work`} in this folder, so some of this may be theirs.</p>`;
+    if (a?.copy && c.branch) html += `<p class="why">This agent has its own copy. A push sends its branch, ${esc(c.branch)}, not the shared one.</p>`;
     if (c.commits.length) html += `<ul class="commits">${c.commits.map(x => `<li><code>${esc(x.hash)}</code> ${esc(x.subject)}</li>`).join('')}</ul>`;
     html += c.files.map(f => {
       const open = r.open.has(f.path), cut = f.path.lastIndexOf('/') + 1, word = STATUS_WORD[f.status];

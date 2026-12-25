@@ -22,9 +22,15 @@ class FakeHub extends EventEmitter {
     if (id !== 'default/w1:p1') throw new HerdrError('not_found', 'no agent');
     this.sent.push(['rename', id, name]);
   }
-  async closeAgent(id) {
+  async closeAgent(id, opts) {
     if (id !== 'default/w1:p1') throw new HerdrError('not_found', 'no agent');
-    this.sent.push(['closeAgent', id]);
+    this.sent.push(['closeAgent', id, ...(opts?.removeCopy ? ['removeCopy'] : [])]);
+    return opts?.removeCopy ? { removed: true } : {};
+  }
+  async copies(spaceId) { return { repo: true, branch: 'main', files: 0, copies: [], spaceId }; }
+  async copyState(id) {
+    if (id !== 'default/w1:p1') throw new HerdrError('not_found', 'no agent');
+    return { name: 'x', others: 0 };
   }
   enqueue(id, text) {
     if (id !== 'default/w1:p1') throw new HerdrError('not_found', 'no agent');
@@ -466,4 +472,23 @@ test('GET /api/search searches every agent, and a conversation can be asked for 
     await fetch(`${base}/api/agents/x`);
     assert.deepEqual(asked, ['caf\u00e9 & "x"', '', ['x', { all: true }], ['x', { all: false }]]);
   } finally { hub.detail = detail; }
+});
+
+test('copies: list a space\'s, start an agent in one, read one, and remove it on close', async () => {
+  const h = new FakeHub(), s = createServer({ hub: h, log: () => {} });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${s.address().port}/api`, a = encodeURIComponent('default/w1:p1'), w = encodeURIComponent('default/w1');
+  const post = copy => fetch(`${at}/spaces/${w}/agents`, { method: 'POST', body: JSON.stringify({ label: 'x', copy }) });
+  try {
+    assert.equal((await (await fetch(`${at}/spaces/${w}/copies`)).json()).spaceId, 'default/w1');
+    assert.equal((await post({ make: true })).status, 201);
+    assert.deepEqual(h.sent.at(-1)[2].copy, { make: true });
+    assert.equal((await post({ name: 'x' })).status, 201);
+    assert.deepEqual(h.sent.at(-1)[2].copy, { name: 'x' });
+    for (const bad of ['x', {}, { name: 3 }, { make: 'yes' }]) assert.equal((await post(bad)).status, 400);
+    assert.equal((await (await fetch(`${at}/agents/${a}/copy`)).json()).name, 'x');
+    const r = await fetch(`${at}/agents/${a}?copy=remove`, { method: 'DELETE' });
+    assert.deepEqual(await r.json(), { ok: true, removed: true });
+    assert.deepEqual(h.sent.at(-1), ['closeAgent', 'default/w1:p1', 'removeCopy']);
+  } finally { s.close(); }
 });

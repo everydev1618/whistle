@@ -3,6 +3,7 @@
 import net from 'node:net';
 import fs from 'node:fs';
 import path from 'node:path';
+import { copyOf, homeFolder } from './copies.js';
 
 export class HerdrError extends Error {
   constructor(code, message) {
@@ -76,7 +77,8 @@ export function toAgent(session, a, label = '', tab = { label: '', alone: true }
     tab: tab.label,
     ...(label ? { name: label } : {}),
     cwd: a.cwd,
-    project: (a.cwd || '').split('/').filter(Boolean).pop() || '',
+    project: (homeFolder(a.cwd) || '').split('/').filter(Boolean).pop() || '',
+    ...(copyOf(a.cwd) ? { copy: copyOf(a.cwd).name } : {}), // in its own copy of the project
     stateSeq: a.state_change_seq,
     ...(a.launch_pending && !a.agent ? { launchPending: true } : {}),
   };

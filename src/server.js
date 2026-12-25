@@ -10,7 +10,7 @@ import { listChanges, fileChanges } from './changes.js';
 
 const PUBLIC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
-const STATUS_FOR = { push_off: 503, voice_off: 503, route_off: 503, agent_blocked: 409, menu_open: 409, agent_not_ready: 409, agent_not_found: 404, not_found: 404, unreachable: 503, timeout: 504 };
+const STATUS_FOR = { copy_in_use: 409, no_copy: 409, push_off: 503, voice_off: 503, route_off: 503, agent_blocked: 409, menu_open: 409, agent_not_ready: 409, agent_not_found: 404, not_found: 404, unreachable: 503, timeout: 504 };
 
 const send = (res, code, body) => {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -158,11 +158,16 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
 
       if (req.method === 'POST' && parts[1] === 'spaces' && parts[2] && parts[3] === 'agents' && parts.length === 4) {
         const spaceId = decodeURIComponent(parts[2]);
-        const { label = '', prompt = '', plan = false } = await readJson(req);
+        const { label = '', prompt = '', plan = false, copy = null } = await readJson(req);
         if (typeof label !== 'string' || typeof prompt !== 'string') return fail(res, 400, 'bad_agent', 'label and prompt must be text.');
-        const made = await hub.newAgent(spaceId, { label, prompt, ...(plan === true ? { plan } : {}) });
+        if (copy !== null && copy.make !== true && typeof copy.name !== 'string') return fail(res, 400, 'bad_agent', 'copy must be { make: true } or { name }.');
+        const made = await hub.newAgent(spaceId, { label, prompt, ...(plan === true ? { plan } : {}), ...(copy ? { copy } : {}) });
         log(`${req.headers['tailscale-user-login'] || 'local'} → ${spaceId} new agent ${made.id} ${JSON.stringify(label || prompt.slice(0, 60))}`);
         return send(res, 201, made);
+      }
+
+      if (req.method === 'GET' && parts[1] === 'spaces' && parts[2] && parts[3] === 'copies' && parts.length === 4) {
+        return send(res, 200, await hub.copies(decodeURIComponent(parts[2])));
       }
 
       if (parts[1] === 'marks' && parts.length === 2 && marks) {
@@ -189,6 +194,7 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
           if (file !== null) return send(res, 200, await changes.file(agent.cwd, file));
           return send(res, 200, { ...await changes.list(agent.cwd), push: hub.vocab?.push ?? 'push it' });
         }
+        if (req.method === 'GET' && parts[3] === 'copy' && parts.length === 4) return send(res, 200, await hub.copyState(id));
         if (req.method === 'PATCH' && parts.length === 3) {
           const { name } = await readJson(req);
           if (typeof name !== 'string' || name.length > 80) return fail(res, 400, 'bad_name', 'name must be text, at most 80 characters.');
@@ -197,9 +203,9 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
           return send(res, 200, { ok: true });
         }
         if (req.method === 'DELETE' && parts.length === 3) {
-          await hub.closeAgent(id);
-          log(`${who} closed agent ${id}`);
-          return send(res, 200, { ok: true });
+          const r = await hub.closeAgent(id, { removeCopy: url.searchParams.get('copy') === 'remove' });
+          log(`${who} closed agent ${id}${r?.removed ? ' and removed its copy' : r?.why ? `; its copy stayed: ${r.why}` : ''}`);
+          return send(res, 200, { ok: true, ...r });
         }
         if (req.method === 'POST' && parts[3] === 'prompt') {
           const { text } = await readJson(req);

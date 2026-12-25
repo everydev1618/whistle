@@ -2,6 +2,8 @@
 // space, a new space on a folder in ~/Code, a new repo, or a GitHub clone.
 // Haiku picks; everything it says is checked against what's really here.
 
+import { homeFolder } from './copies.js';
+
 export const ROUTE_SYSTEM = `You route a spoken request from a phone app that steers Claude Code agents.
 The user held the mic on the home screen and said something. Decide where it should go:
 - "space": a new agent in one of the open spaces. target = the space id. Prefer this whenever the request is about a project that already has a space.
@@ -98,7 +100,7 @@ export class Router {
   // Each space's folder is where its agents work.
   #spaces() {
     const agents = this.hub.agents();
-    return this.hub.spaces().map(s => ({ ...s, cwd: agents.find(a => a.spaceId === s.id && a.cwd)?.cwd || '' }));
+    return this.hub.spaces().map(s => ({ ...s, cwd: homeFolder(agents.find(a => a.spaceId === s.id && a.cwd)?.cwd) || '' }));
   }
 
   async route(text, { brainstorm = false } = {}) {

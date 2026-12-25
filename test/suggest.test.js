@@ -84,3 +84,10 @@ test('no buttons while blocked on something Whistle cannot read: typing would be
   const transcript = { turns: [{ prompt: 'fix it', answer: 'Fixed. Want me to deploy it?', steps: [], files: {} }] };
   assert.deepEqual(suggest({ status: 'blocked', question: null, transcript, cwd: '/x' }), []);
 });
+
+test('an agent in its own copy is not offered a deploy: that would ship an unmerged branch', () => {
+  const vocab = { push: 'push it', deploy: 'deploy', deployByProject: { '/code/proj': 'ship it', '/code/.worktrees/proj/x': 'ship it' }, examples: [] };
+  const transcript = { turns: [{ answer: 'Pushed.', files: { 'a.js': {} } }] };
+  assert.deepEqual(suggest({ status: 'done', transcript, cwd: '/code/proj', vocab }).map(b => b.text), ['ship it']);
+  assert.deepEqual(suggest({ status: 'done', transcript, cwd: '/code/.worktrees/proj/x', vocab }), []);
+});

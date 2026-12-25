@@ -200,6 +200,23 @@ before sending the next. Queues are saved to `queue.json` in the state dir, wait
 agent asks a question, and are dropped only when the agent's pane is gone from a running
 herdr session.
 
+## Own copies
+
+`src/copies.js` gives an agent its own git worktree at `<parent>/.worktrees/<project>/<name>`, on a new
+branch of the same name from the project's current commit. The path alone says which project a copy
+belongs to (`copyOf`, `homeFolder`), and everything that treats an agent's folder as its project goes
+through that: the project name, voice routing, the folder a new agent starts in, and the Deploy
+button, which copies don't get. Claude keys folder trust to the main repo, so a copy of a project you
+trust doesn't ask again.
+
+`GET /api/spaces/:id/copies` lists a space's copies for the New agent sheet, `POST …/agents` takes
+`copy: { make: true }` or `{ name }`, and `GET /api/agents/:id/copy` counts what isn't in the project's
+branch yet: uncommitted files, and commits not reachable from its HEAD (so a squash merge still counts
+as unmerged). `DELETE /api/agents/:id?copy=remove` checks that again before closing anything, and
+refuses if there's work left or another agent is in the copy. Neither `git worktree remove` nor
+`git branch -d` is forced. Files git ignores in the copy do go with it. Only worktrees under
+`.worktrees/<project>/` are ever listed or removed.
+
 ## Starting Claude in a new tab
 
 `agent.start` types `claude` into the new tab's shell and returns right away; Whistle then

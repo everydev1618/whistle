@@ -655,3 +655,71 @@ test('search covers whole conversations, follows new messages, and detail can re
   assert.equal((await hub.detail('default/w1:p1')).transcript.turns.length, 20);
   assert.equal((await hub.detail('default/w1:p1', { all: true })).transcript.turns.length, 31);
 });
+
+const copyCwd = '/code/.worktrees/demo/pricing';
+function copyHub(over = {}, agents = [{ ...raw('w2:p1', 'idle'), cwd: copyCwd }]) {
+  const state = { 'd.sock': agents, spaces: { 'd.sock': [{ workspace_id: 'w2', label: 'demo', number: 1, tab_count: 1 }] } };
+  const rpc = fakeRpc(state), did = [];
+  const copies = {
+    make: async (cwd, name) => { did.push(['make', cwd, name]); return { name: 'pricing-2', branch: 'pricing-2', cwd: '/code/.worktrees/demo/pricing-2' }; },
+    list: async cwd => { did.push(['list', cwd]); return { repo: true, branch: 'main', files: 0, copies: [{ name: 'pricing', path: copyCwd, branch: 'pricing', files: 0, commits: 1 }] }; },
+    state: async cwd => { did.push(['state', cwd]); return { name: 'pricing', path: copyCwd, branch: 'pricing', files: 0, commits: 0, into: 'main', folder: '/code/demo' }; },
+    remove: async cwd => { did.push(['remove', cwd]); },
+    ...over,
+  };
+  return { hub: new Hub({ sessions: () => sessions, rpc, claudeDir: '/nowhere', pauseMs: 0, copies }), rpc, did };
+}
+const tabCwd = rpc => rpc.calls.find(c => c[1] === 'tab.create')?.[2].cwd;
+
+test('a new agent never lands in another agent\'s copy by default', async () => {
+  const { hub, rpc } = copyHub();
+  await hub.poll();
+  assert.equal(hub.agents()[0].project, 'demo');
+  assert.equal(hub.agents()[0].copy, 'pricing');
+  await hub.newAgent('default/w2', { label: 'x' });
+  assert.equal(tabCwd(rpc), '/code/demo');
+});
+
+test('a new agent can get its own copy, or carry on in one that is there', async () => {
+  let { hub, rpc, did } = copyHub();
+  await hub.poll();
+  await hub.newAgent('default/w2', { label: 'Pricing', copy: { make: true } });
+  assert.deepEqual(did, [['make', '/code/demo', 'Pricing']]);
+  assert.equal(tabCwd(rpc), '/code/.worktrees/demo/pricing-2');
+
+  ({ hub, rpc } = copyHub());
+  await hub.poll();
+  await hub.newAgent('default/w2', { label: 'x', copy: { name: 'pricing' } });
+  assert.equal(tabCwd(rpc), copyCwd);
+  await assert.rejects(hub.newAgent('default/w2', { copy: { name: 'gone' } }), e => e.code === 'not_found');
+});
+
+test('a copy whose tab never opened is taken away again', async () => {
+  const { hub, rpc, did } = copyHub();
+  await hub.poll();
+  hub.rpc = async (s, m, p) => { if (m === 'tab.create') throw new HerdrError('unreachable', 'down'); return rpc(s, m, p); };
+  await assert.rejects(hub.newAgent('default/w2', { copy: { make: true } }), e => e.code === 'unreachable');
+  assert.deepEqual(did.at(-1), ['remove', '/code/.worktrees/demo/pricing-2']);
+});
+
+test('closing an agent can take its copy with it, but not one that holds work or another agent', async () => {
+  let { hub, rpc, did } = copyHub();
+  await hub.poll();
+  assert.deepEqual(await hub.closeAgent('default/w2:p1', { removeCopy: true }), { removed: true });
+  assert.deepEqual(did, [['state', copyCwd], ['remove', copyCwd]]);
+  assert.ok(rpc.calls.some(c => c[1] === 'pane.close'));
+
+  ({ hub, rpc, did } = copyHub({ state: async () => ({ files: 2, commits: 0 }) }));
+  await hub.poll();
+  await assert.rejects(hub.closeAgent('default/w2:p1', { removeCopy: true }), e => e.code === 'copy_in_use');
+  assert.equal(rpc.calls.some(c => c[1] === 'pane.close'), false, 'nothing closed');
+
+  ({ hub, rpc, did } = copyHub({}, [{ ...raw('w2:p1', 'idle'), cwd: copyCwd }, { ...raw('w2:p2', 'idle'), cwd: `${copyCwd}/web` }]));
+  await hub.poll();
+  assert.equal((await hub.copyState('default/w2:p1')).others, 1);
+  await assert.rejects(hub.closeAgent('default/w2:p1', { removeCopy: true }), e => e.code === 'copy_in_use');
+
+  ({ hub, rpc, did } = copyHub({ remove: async () => { throw new HerdrError('git_failed', 'busy'); } }));
+  await hub.poll();
+  assert.deepEqual(await hub.closeAgent('default/w2:p1', { removeCopy: true }), { removed: false, why: 'busy' }, 'closed, but says the copy stayed');
+});
