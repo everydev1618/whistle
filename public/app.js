@@ -3,6 +3,7 @@ import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgen
 import { ansiRows, rowsHtml } from './term.js';
 import { patchRows, changesLine, pushButton } from './diff.js';
 import { withImages } from './attach.js';
+import { clip, copyClip } from './copy.js';
 import { browserSupport, currentSubscription, enable as enablePush, disable as disablePush, worker as pushWorker } from './push.js';
 import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, spokenIntent, AUTO_GO_MS, CANCEL_PX } from './voice.js';
 
@@ -1203,7 +1204,7 @@ function renderSession() {
       const isLast = i === turns.length - 1;
       html += `<section class="turn"><div class="you">${esc(turn.prompt)}</div>${stripHtml(turn)}`;
       const blocks = mdBlocks(turn.answer);
-      if (blocks.length) html += `<div class="answer">${blocks.map(b => `<${b.tag} data-quote="${esc(b.text)}">${b.html}</${b.tag}>`).join('')}</div>`;
+      if (blocks.length) html += `<div class="answer">${blocks.map(b => `<${b.tag} data-quote="${esc(b.text)}" data-copy="${esc(b.copy)}">${b.html}</${b.tag}>`).join('')}</div>`;
       if (isLast) html += diffHtml(turn);
       html += '</section>';
     });
@@ -1269,6 +1270,31 @@ function openSheet(el) {
     grow(draft);
     draft.focus();
     draft.setSelectionRange(draft.value.length, draft.value.length);
+  };
+  document.body.append(scrim, sheet);
+}
+// Long-press a block of the conversation to copy it. The preview is selectable, for copying just a few words.
+function copySheet(el) {
+  closeSheet();
+  const answer = el.closest('.answer');
+  const read = n => ({ tag: n.localName, html: n.innerHTML, copy: n.dataset.copy });
+  // Read now: the conversation can redraw underneath while the sheet is up.
+  const part = answer ? clip([read(el)]) : { text: el.textContent, html: null };
+  const whole = answer?.children.length > 1 ? clip([...answer.children].map(read)) : null;
+  if (answer) el.classList.add('sel');
+  const scrim = Object.assign(document.createElement('div'), { className: 'scrim' });
+  const sheet = Object.assign(document.createElement('div'), { className: 'sheet copy' });
+  sheet.innerHTML = `<div class="pick">${esc(part.text)}</div>
+    <button data-c="part">Copy${whole ? '<small>Just this part</small>' : ''}</button>
+    ${whole ? '<button data-c="whole">Copy whole answer</button>' : ''}
+    <button data-c="cancel">Cancel</button>`;
+  scrim.onclick = closeSheet;
+  sheet.onclick = async e => {
+    const c = e.target.closest('button')?.dataset.c;
+    if (!c) return;
+    closeSheet();
+    if (c === 'cancel') return;
+    try { await copyClip(c === 'whole' ? whole : part); toast('Copied'); } catch (err) { toast(`Not copied: ${err.message}`, null, 5000); }
   };
   document.body.append(scrim, sheet);
 }
@@ -1419,7 +1445,8 @@ let pressT = null, pressed = false, px = 0, py = 0;
 document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - px, e.clientY - py) > 10) clearTimeout(pressT); });
 // Long-press a space or an agent card for its menu; a suggestion chip for its text in the draft.
 const AGENT_CARD = '.card[data-id]';
-const PRESSABLE = `[data-act],[data-space],${AGENT_CARD}`;
+const COPYABLE = '.answer > *,.you';
+const PRESSABLE = `[data-act],[data-space],${AGENT_CARD},${COPYABLE}`;
 // Start loading an agent as soon as a finger lands on it, so it's there by the tap.
 document.addEventListener('pointerdown', e => {
   const open = e.target.closest('[data-open]');
@@ -1428,10 +1455,11 @@ document.addEventListener('pointerdown', e => {
 document.addEventListener('pointerdown', e => {
   const el = e.target.closest(PRESSABLE);
   if (!el || (el.matches(AGENT_CARD) && e.target.closest('.chip'))) return;
-  pressed = false;
+  // A mouse selects text the usual way, and a held link keeps the phone's own link menu.
+  if (el.matches(COPYABLE) && (e.pointerType === 'mouse' || e.target.closest('a'))) return clearTimeout(pressT);
   px = e.clientX; py = e.clientY;
   clearTimeout(pressT);
-  const menu = el.dataset.space ? () => spaceMenu(el.dataset.space) : el.matches(AGENT_CARD) ? () => agentMenu(el.dataset.id) : null;
+  const menu = el.dataset.space ? () => spaceMenu(el.dataset.space) : el.matches(AGENT_CARD) ? () => agentMenu(el.dataset.id) : el.matches(COPYABLE) ? () => copySheet(el) : null;
   if (menu) {
     pressT = setTimeout(() => { pressed = true; getSelection()?.removeAllRanges(); navigator.vibrate?.(10); menu(); }, 450);
     return;
@@ -1454,7 +1482,8 @@ document.addEventListener('pointerdown', e => {
 for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => clearTimeout(pressT));
 document.addEventListener('selectstart', e => { if (e.target.closest?.(`[data-space],${AGENT_CARD}`)) e.preventDefault(); });
 document.addEventListener('contextmenu', e => {
-  if (e.target.closest(PRESSABLE)) e.preventDefault();
+  const native = e.target.closest(COPYABLE) && (e.target.closest('a') || matchMedia('(pointer: fine)').matches);
+  if (e.target.closest(PRESSABLE) && !native) e.preventDefault();
   // A mouse right-click on a space or an agent card opens its menu too.
   if (e.pointerType === 'touch' || pressed) return;
   const sp = e.target.closest('[data-space]'), card = e.target.closest(AGENT_CARD);
@@ -1462,8 +1491,16 @@ document.addEventListener('contextmenu', e => {
   else if (card && !e.target.closest('.chip')) agentMenu(card.dataset.id);
 });
 
+// Letting go of a long press can count as a tap on whatever just opened under the finger. Drop that one tap.
+document.addEventListener('pointerdown', () => { pressed = false; }, { capture: true });
 document.addEventListener('click', e => {
-  if (pressed && e.target.closest(PRESSABLE)) { pressed = false; return; }
+  if (!pressed) return;
+  pressed = false;
+  e.preventDefault();
+  e.stopPropagation();
+}, { capture: true });
+
+document.addEventListener('click', e => {
   const el = e.target.closest('[data-space],[data-act],[data-done],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],[data-review],[data-file],[data-term],[data-tkey],.answer > *');
   if (!el) return;
   if (el.dataset.space) location.hash = `s=${encodeURIComponent(el.dataset.space)}`;

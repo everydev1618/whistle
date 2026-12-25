@@ -102,3 +102,21 @@ test('a code fence indented under a list item is still a code block', () => {
   assert.equal(pre.tag, 'pre');
   assert.equal(pre.text, 'npm i\n  --save');
 });
+
+const copied = md => mdBlocks(md).map(b => b.copy);
+
+test('copied text keeps bullets, numbers and nesting', () => {
+  assert.deepEqual(copied('- one\n- **two**\n  - deep\n\n3. c\n4. d'), ['• one\n• two\n  • deep', '3. c\n4. d']);
+});
+
+test('copied text keeps where a link goes, and code as written', () => {
+  assert.deepEqual(copied('See [the docs](https://a.com/x) and [https://b.com](https://b.com), not [this](./src/a.js).'),
+    ['See the docs (https://a.com/x) and https://b.com, not this.']);
+  assert.deepEqual(copied('Pass `**kwargs` to **`run`**'), ['Pass **kwargs to run']);
+  assert.deepEqual(copied('```\n**a** `b`\n```'), ['**a** `b`']);
+});
+
+test('copied quotes and tables keep their shape', () => {
+  assert.deepEqual(copied('> Hi Alex,\n>\n> * one\n> * two\n>\n> Sam'), ['Hi Alex,\n\n• one\n• two\n\nSam']);
+  assert.deepEqual(copied('| A | B |\n|---|---|\n| [x](https://a.com) | 2 |'), ['A | B\nx (https://a.com) | 2']);
+});

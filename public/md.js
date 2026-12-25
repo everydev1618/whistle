@@ -57,6 +57,17 @@ const isTable = (lines, i) => lines[i].includes('|') && i + 1 < lines.length && 
 
 const plain = s => s.replace(/\*\*|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
 
+// The text to paste elsewhere: no markdown marks, but links keep their address and code is left as written.
+const copyable = s => s.split(/(`[^`]+`|\[[^\]]+\]\([^)\s]+\))/).map((part, i) => {
+  if (i % 2 === 0) return part.replace(/\*\*/g, '');
+  if (part.startsWith('`')) return part.slice(1, -1);
+  const [, t, u] = part.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+  const label = plain(t);
+  return /^https?:\/\//.test(u) && label !== u ? `${label} (${u})` : label;
+}).join('');
+const copyItem = (x, first) => `${' '.repeat(Math.max(0, x.indent - first.indent))}${x.n !== undefined ? `${x.n}.` : '•'} ${copyable(x.text)}`;
+
+// Each block has its tag and html, its plain `text` for quoting back to Claude, and `copy` for pasting elsewhere.
 export function mdBlocks(text) {
   const out = [];
   const lines = (text || '').split('\n');
@@ -68,7 +79,7 @@ export function mdBlocks(text) {
       const indent = new RegExp(`^\\s{0,${line.search(/\S/)}}`); // a fence inside a list item is indented with it
       for (i++; i < lines.length && !fenceRe.test(lines[i]); i++) body.push(lines[i].replace(indent, ''));
       i++;
-      out.push({ tag: 'pre', html: esc(body.join('\n')), text: body.join('\n') });
+      out.push({ tag: 'pre', html: esc(body.join('\n')), text: body.join('\n'), copy: body.join('\n') });
       continue;
     }
     // A quoted email draft has its own paragraphs and bullets, so the inside is
@@ -77,7 +88,7 @@ export function mdBlocks(text) {
       const body = [];
       for (; i < lines.length && quoteRe.test(lines[i]); i++) body.push(lines[i].replace(quoteRe, ''));
       const inner = mdBlocks(body.join('\n'));
-      out.push({ tag: 'blockquote', html: inner.map(b => `<${b.tag}>${b.html}</${b.tag}>`).join(''), text: inner.map(b => b.text).join('\n\n') });
+      out.push({ tag: 'blockquote', html: inner.map(b => `<${b.tag}>${b.html}</${b.tag}>`).join(''), text: inner.map(b => b.text).join('\n\n'), copy: inner.map(b => b.copy).join('\n\n') });
       continue;
     }
     if (isTable(lines, i)) {
@@ -90,23 +101,24 @@ export function mdBlocks(text) {
         tag: 'table',
         html: `<thead>${tr(head, 'th')}</thead>` + (rows.length ? `<tbody>${rows.map(r => tr(r, 'td')).join('')}</tbody>` : ''),
         text: [head, ...rows].map(r => fit(r).map(plain).join(' | ')).join('\n'),
+        copy: [head, ...rows].map(r => fit(r).map(copyable).join(' | ')).join('\n'),
       });
       continue;
     }
     const h = line.match(/^#{1,6}\s+(.*)/);
-    if (h) { out.push({ tag: 'h3', html: inline(h[1]), text: plain(h[1]) }); i++; continue; }
+    if (h) { out.push({ tag: 'h3', html: inline(h[1]), text: plain(h[1]), copy: copyable(h[1]) }); i++; continue; }
     if (listRe.test(line)) {
       const items = [];
       for (; i < lines.length && listRe.test(lines[i]); i++) {
         const [, pad, n, text] = lines[i].match(listRe);
         items.push({ indent: pad.length, n, text });
       }
-      out.push({ tag: items[0].n !== undefined ? 'ol' : 'ul', html: listHtml(items), text: items.map(x => plain(x.text)).join('\n') });
+      out.push({ tag: items[0].n !== undefined ? 'ol' : 'ul', html: listHtml(items), text: items.map(x => plain(x.text)).join('\n'), copy: items.map(x => copyItem(x, items[0])).join('\n') });
       continue;
     }
     const para = [];
     for (; i < lines.length && lines[i].trim() && !fenceRe.test(lines[i]) && !listRe.test(lines[i]) && !quoteRe.test(lines[i]) && !/^#{1,6}\s/.test(lines[i]) && !isTable(lines, i); i++) para.push(lines[i].trim());
-    out.push({ tag: 'p', html: inline(para.join(' ')), text: plain(para.join(' ')) });
+    out.push({ tag: 'p', html: inline(para.join(' ')), text: plain(para.join(' ')), copy: copyable(para.join(' ')) });
   }
   return out;
 }

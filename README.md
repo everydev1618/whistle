@@ -110,6 +110,8 @@ Tap an agent to read its conversation: your messages, a strip showing each step 
 answer, and the last changes it made.
 
 - **Tap a paragraph** of an answer to push back on it, ask for that part to be redone, or ask why.
+- **Long-press a paragraph**, or one of your own messages, to copy it (or the whole answer) for an
+  email, Slack or a text. To copy only a few words, select them in the preview.
 - **Questions** show up as buttons. Tap one to answer. When an agent asks several questions at
   once, you'll see each one in turn, then a final Submit.
 - **Screenshots:** the picture button attaches images from your phone, and the agent reads them.

@@ -283,6 +283,9 @@ code { font-family: var(--f-mono); font-size: .86em }
 
 /* Last, so `all: unset` on .wide/.tile can't undo it: long-press a space opens its menu, never a text selection. */
 .card[data-id], .card[data-id] *, [data-space], [data-space] * { -webkit-touch-callout: none !important; -webkit-user-select: none !important; user-select: none !important }
+/* On a phone, long-press a block of the conversation to copy it. A mouse can still select. */
+@media (pointer: coarse) { .answer > *, .you { -webkit-user-select: none; user-select: none } .answer > *, .you { -webkit-touch-callout: none } .answer a { -webkit-touch-callout: default } }
+.sheet .pick { max-height: 34dvh; overflow-y: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; color: var(--muted); border-left: 3px solid var(--accent); padding-left: 10px; -webkit-user-select: text; user-select: text }
 
 /* ---------- motion: every tap answers right away ---------- */
 button, .card, .chip, .tile, .wide, .rest { transition: transform .28s var(--spring), background-color .15s, opacity .2s, border-color .15s }
