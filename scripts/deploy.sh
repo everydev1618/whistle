@@ -9,7 +9,7 @@ DOMAIN="gui/$(id -u)"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 if [ ! -f "deploy/$LABEL.plist" ]; then
-  echo "✗ No deploy/$LABEL.plist. Copy deploy/$LABEL.plist.example there and fill it in." >&2
+  echo "✗ No deploy/$LABEL.plist. Run npm run setup, or copy deploy/$LABEL.plist.example there and fill it in." >&2
   exit 1
 fi
 
@@ -20,6 +20,7 @@ npm run lint --silent
 
 if ! cmp -s "deploy/$LABEL.plist" "$PLIST"; then
   echo "→ installing LaunchAgent (config changed)"
+  mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
   cp "deploy/$LABEL.plist" "$PLIST"
   launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
   i=0

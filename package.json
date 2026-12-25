@@ -15,6 +15,7 @@
     "start": "node src/main.js",
     "test": "node --test test/",
     "lint": "eslint .",
+    "setup": "node scripts/setup.js",
     "deploy": "sh scripts/deploy.sh"
   },
   "devDependencies": {

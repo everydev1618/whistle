@@ -31,39 +31,49 @@ its taps and words to them through herdr, so you can pick up at your desk where 
 
 ## Setup
 
-**1. Get it running.**
+**1. Run setup.**
 
 ```sh
 git clone https://github.com/everydev1618/whistle.git ~/Code/whistle
 cd ~/Code/whistle
+npm run setup
+```
+
+Setup checks that this Mac has everything above and tells you how to fix what's missing. Then it
+asks before it changes anything, and:
+
+- writes your settings to `deploy/ai.whistle.server.plist`, which stays out of git, letting in only
+  your own Tailscale login
+- runs Whistle as a LaunchAgent, so it starts at login and restarts if it crashes
+- gives it an HTTPS address that only your tailnet can reach, with `tailscale serve`
+- shows a QR code to open it on your phone
+
+It's safe to run again, and keeps the settings you have. `npm run setup -- --check` only checks.
+
+Use the HTTPS address on the Mac too. `http://127.0.0.1:7717` answers "not allowed", because only
+`tailscale serve` can tell Whistle who you are.
+
+<details>
+<summary>Setting it up by hand</summary>
+
+```sh
 npm install        # only test and lint tools; Whistle itself has no dependencies
-npm start          # http://127.0.0.1:7717
-```
-
-Open http://127.0.0.1:7717 in a browser on the Mac. You should see your herdr spaces.
-
-**2. Keep it running.** Whistle runs as a LaunchAgent, so it starts at login and restarts if it
-crashes. Copy the example and fill in your paths and your Tailscale login. The copy stays out of git.
-
-```sh
 cp deploy/ai.whistle.server.plist.example deploy/ai.whistle.server.plist
+# fill in your paths and Tailscale login, and remove the settings you don't use
 npm run deploy     # runs the tests, then installs or restarts the LaunchAgent
-```
-
-**3. Reach it from your phone.** `tailscale serve` gives Whistle an HTTPS address that only your
-tailnet can reach. The phone needs HTTPS to use the microphone.
-
-```sh
 tailscale serve --bg 7717
 ```
 
 Set `WHISTLE_ALLOWED_USERS` in the plist to your Tailscale login. Without it, anyone on your
-tailnet can drive your agents.
+tailnet can drive your agents. To try Whistle on the Mac without installing it, run `npm start` and
+open http://127.0.0.1:7717.
 
-**4. Put it on your home screen.** On the iPhone, open `https://<your-mac>.<your-tailnet>.ts.net`
+</details>
+
+**2. Put it on your home screen.** On the iPhone, open `https://<your-mac>.<your-tailnet>.ts.net`
 in Safari, then Share → **Add to Home Screen**. It opens full screen, like an app.
 
-**5. Voice (optional).** Speech is turned into text on your Mac with Whisper. Nothing is sent to
+**3. Voice (optional).** Speech is turned into text on your Mac with Whisper. Nothing is sent to
 an outside service.
 
 ```sh

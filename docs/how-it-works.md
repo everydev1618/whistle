@@ -7,6 +7,7 @@ Notes for working on Whistle. For setup and how to use it, see the [README](../R
 ```sh
 npm start                 # http://127.0.0.1:7717
 npm test && npm run lint
+npm run setup -- --check  # what this Mac has and what's missing
 npm run deploy            # test, lint, install/restart the LaunchAgent, wait until it answers
 tail -f ~/Library/Logs/whistle.log
 ```
