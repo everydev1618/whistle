@@ -1,3 +1,4 @@
+import net from 'node:net';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -226,6 +227,19 @@ test('POST /api/uploads saves an image and returns its path on this Mac', async 
     assert.deepEqual(await r.json(), { path: '/state/uploads/s.png' });
     assert.deepEqual(saved, [['img', 'image/png']]);
     assert.equal((await fetch(url, { method: 'POST', headers: { 'content-type': 'image/heic' }, body: 'x' })).status, 400);
+  } finally { s.close(); }
+});
+
+test('an upload cut off partway is one line in the log', async () => {
+  let logged;
+  const line = new Promise(r => { logged = r; });
+  const s = createServer({ hub, allowedUsers: [], uploads: { save: () => assert.fail('saved half an image') }, log: logged });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  try {
+    const conn = net.connect(s.address().port, '127.0.0.1');
+    conn.write('POST /api/uploads HTTP/1.1\r\nhost: x\r\ncontent-type: image/png\r\ncontent-length: 100\r\n\r\nhalf');
+    setTimeout(() => conn.destroy(), 50);
+    assert.equal(await line, 'local POST /api/uploads cut off before it all arrived');
   } finally { s.close(); }
 });
 

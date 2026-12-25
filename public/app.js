@@ -6,7 +6,7 @@ import { ansiRows, rowsHtml } from './term.js';
 import { patchRows, changesLine, pushButton } from './diff.js';
 import { whereOptions, closeCopy, bringPrompt, holds } from './own.js';
 import { Drafts, joined } from './drafts.js';
-import { withImages, splitImages, oneLine } from './attach.js';
+import { withImages, splitImages, oneLine, uploadShot } from './attach.js';
 import { clip, copyClip } from './copy.js';
 import { browserSupport, currentSubscription, enable as enablePush, disable as disablePush, worker as pushWorker } from './push.js';
 import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, spokenIntent, AUTO_GO_MS, CANCEL_PX } from './voice.js';
@@ -1779,13 +1779,6 @@ function dropPics(id, gone) {
   renderAttached();
 }
 
-async function upload(blob) {
-  const r = await fetch('/api/uploads', { method: 'POST', headers: { 'content-type': blob.type }, body: blob });
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error?.message || `HTTP ${r.status}`);
-  return data.path;
-}
-
 $('#attach').onclick = () => $('#files').click();
 $('#files').addEventListener('change', e => { attach([...e.target.files]); e.target.value = ''; });
 $('#s-attached').addEventListener('click', e => {
@@ -1822,7 +1815,7 @@ $('#composer').addEventListener('submit', async e => {
     if (shots.length) {
       uploading.add(id);
       renderAttached();
-      text = withImages(typed, await Promise.all(shots.map(a => upload(a.blob))));
+      text = withImages(typed, await Promise.all(shots.map(a => uploadShot(a, { onRetry: () => toast('Slow connection. Trying the screenshot again…') }))));
     }
     if (queuing) {
       await api(`/api/agents/${encodeURIComponent(id)}/queue`, { text });

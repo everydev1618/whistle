@@ -254,6 +254,9 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
         const code = STATUS_FOR[e.code] ?? (['invalid_key', 'too_large', 'bad_json', 'bad_queue', 'bad_image', 'bad_audio', 'bad_folder', 'bad_space', 'bad_repo'].includes(e.code) ? 400 : 502);
         return fail(res, code, e.code, e.message);
       }
+      if (e.code === 'ECONNRESET' && req.destroyed && !req.complete) { // the phone went away mid-request
+        return log(`${req.headers['tailscale-user-login'] || 'local'} ${req.method} ${url.pathname} cut off before it all arrived`);
+      }
       console.error(e);
       return fail(res, 500, 'internal', 'Something broke in whistle. Check its log.');
     }
