@@ -57,3 +57,11 @@ test('hidden spaces are a list of ids', () => {
   assert.deepEqual(p.set('me', { hidden: [3] }).hidden, [], 'not text');
   assert.deepEqual(p.set('me', { hidden: ['x'.repeat(200)] }).hidden, [], 'too long');
 });
+
+test('starred agents are a list of ids, in order', () => {
+  const p = new Prefs(tmpFile());
+  assert.deepEqual(p.set('me', { starred: ['work/p2', 'default/p1'] }), { starred: ['work/p2', 'default/p1'] });
+  assert.deepEqual(p.set('me', { hidden: [] }).starred, ['work/p2', 'default/p1'], 'other prefs leave it alone');
+  assert.deepEqual(p.set('me', { starred: 'default/p1' }).starred, ['work/p2', 'default/p1'], 'not a list');
+  assert.deepEqual(p.set('me', { starred: [] }).starred, []);
+});

@@ -82,7 +82,7 @@ per pane, so Whistle polls `agent.list` on every session every 1.5s and diffs.
 | `POST /api/push/test` | push "Notifications are on." to the caller's phones → `{ sent }` |
 | `GET /api/events` | SSE: `snapshot`, then `change` (added / changed / removed / spaces) |
 | `GET /api/marks`, `POST /api/marks` | which agents you've seen / marked done, per turn: `{ "id", "kind": "seen"\|"done"\|"undone", "turn" }` |
-| `GET` / `PUT /api/prefs` | the caller's settings, e.g. `{ "filter": "Work" }`, keyed by Tailscale login |
+| `GET` / `PUT /api/prefs` | the caller's settings, e.g. `{ "filter": "Work", "starred": ["default/w1:p2"] }`, keyed by Tailscale login |
 
 Each agent carries `summary`, `lastPrompt`, `live` (current step), `question` (when blocked)
 and `suggestions` (buttons that send `text` as a prompt or `keys` as key presses).

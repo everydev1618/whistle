@@ -1,5 +1,5 @@
 import { mdBlocks } from './md.js';
-import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled, placeLine } from './herd.js';
+import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled, placeLine, starredAgents, toggleStar } from './herd.js';
 import { activity } from './activity.js';
 import { marked } from './find.js';
 import { ansiRows, rowsHtml } from './term.js';
@@ -28,6 +28,7 @@ const state = {
   stopArmed: null,
   marks: {},          // { agentId: { seen, done } } per turn, saved on the server
   hidden: localList('whistle.hidden'), // space ids hidden from home, saved on the server
+  starred: localList('whistle.starred'), // agent ids you starred, in order, saved on the server
   showHidden: false,
   details: new Map(),  // agentId -> last detail, so reopening an agent paints at once
   pending: null,       // { id, text, after, at } a message sent but not yet in the transcript
@@ -37,7 +38,7 @@ const state = {
   termId: null,        // the agent whose terminal is open
   term: null,          // that page: { text, old, timer, busy }
   found: null,         // search on the home screen: { q, terms, results, error }, or null when it's closed
-  fromSearch: null,    // the agent opened from a search, so Back returns to the results
+  fromHome: null,      // the agent opened from home (or its search), so Back returns there rather than to the space
   jump: null,          // { id, at } a turn to scroll to once it's here
   hit: null,           // when the turn found by search started, to keep it marked
   wholeId: null,       // the agent whose whole conversation is loaded, not just the last turns
@@ -51,6 +52,24 @@ function setHidden(list) {
   localSet('whistle.hidden', JSON.stringify(list));
   fetch('/api/prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hidden: list }) }).catch(() => {});
   render();
+}
+
+function setStarred(list) {
+  state.starred = list;
+  localSet('whistle.starred', JSON.stringify(list));
+  fetch('/api/prefs', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ starred: list }) })
+    .then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); })
+    .catch(e => toast(`Star not saved: ${e.message}`));
+  render();
+}
+
+function star(id) {
+  const was = state.starred, on = !was.includes(id);
+  setStarred(toggleStar(was, id, [...state.agents.values()], state.sessions));
+  navigator.vibrate?.(8);
+  const name = state.agents.get(id)?.title || 'agent';
+  if (on) toast(`Starred ${name}`);
+  else toast(`Unstarred ${name}`, { label: 'Undo', run: () => setStarred(was) }); // back in its old place
 }
 
 // The saved filter, unless its session is gone, then All (the choice stays saved).
@@ -95,6 +114,7 @@ function markDone(id) {
 function loadPrefs() {
   api('/api/prefs').then(p => {
     if (Array.isArray(p.hidden)) { state.hidden = p.hidden; localSet('whistle.hidden', JSON.stringify(p.hidden)); }
+    if (Array.isArray(p.starred)) { state.starred = p.starred; localSet('whistle.starred', JSON.stringify(p.starred)); }
     if (p.filter && p.filter !== state.filter) setFilter(p.filter, { save: false }); else render();
   }).catch(() => {});
 }
@@ -377,6 +397,9 @@ function renderHerd() {
   }).join('');
 
   // Active spaces (asking, working, new) are wide rows on top; quiet ones are squares.
+  const stars = starredAgents(state.starred, [...state.agents.values()]); // from every session: you picked these yourself
+  $('#g-starred').hidden = !stars.length;
+  $('#starred').innerHTML = stars.map(starRow).join('');
   const { active, quiet, hidden } = arrangeSpaces(tiles, state.hidden);
   $('#g-asking').hidden = !asking.length;
   $('#asking').innerHTML = asking.map(card).join('');
@@ -400,13 +423,44 @@ const statusSpans = t => [
   t.fresh && `<span class="d-new">${t.fresh} new</span>`,
 ].filter(Boolean).join('');
 
+// What an agent is asking, doing, or last said.
+const nowLine = a => (a.status === 'blocked' ? a.question?.question : a.status === 'working' ? a.live : a.summary);
+
+const STAR = '<svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></svg>';
+
+// A starred conversation on home: tap to jump in, tap the star to take it off.
+function starRow(a) {
+  const name = a.title || a.project, space = state.spaces.find(x => x.id === a.spaceId)?.label || a.project;
+  return `<div class="starred" data-id="${esc(a.id)}">
+    <button class="go" data-open="${esc(a.id)}">
+      <span class="hd"><b>${esc(name)}</b>${pillHtml(a)}</span>
+      <span class="ln">${esc([space, drafts.get(a.id) ? 'Draft' : '', nowLine(a)].filter(Boolean).join(' · '))}</span>
+    </button>
+    <button class="star" data-star="${esc(a.id)}" aria-label="Unstar ${esc(name)}" aria-pressed="true">${STAR}</button>
+  </div>`;
+}
+
+// The strip under a conversation's title: every starred one, to go straight from one to the next.
+let switchHtml = '';
+function renderSwitch(a) {
+  const stars = starredAgents(state.starred, [...state.agents.values()]);
+  const bar = $('#s-switch'), was = bar.dataset.at;
+  const html = stars.map(x => `<button data-open="${esc(x.id)}" class="${pillClass(x)}"${x.id === a.id ? ' aria-current="page"' : ''}><i role="img" aria-label="${esc(pillText(x))}"></i><span>${esc(x.title || x.project)}</span></button>`).join('');
+  bar.hidden = !stars.some(x => x.id !== a.id);
+  if (html !== switchHtml) bar.innerHTML = switchHtml = html;
+  if (was === a.id) return; // same conversation: leave the strip where you scrolled it
+  bar.dataset.at = a.id;
+  const here = $('[aria-current]', bar);
+  if (here) bar.scrollLeft = here.offsetLeft - (bar.clientWidth - here.offsetWidth) / 2;
+}
+
 // A wide row for an active space: what's going on, and the agents doing it.
 function wide(t, agents) {
   const sp = t.space;
   const u = t.asking ? 'u-ask' : t.working ? 'u-wk' : 'u-new';
   const mine = spaceAgents(agents, sp.id, state.marks).filter(a => a.status === 'blocked' || a.status === 'working' || !isSeen(a, state.marks)).slice(0, 2);
   const line = a => {
-    const what = a.status === 'blocked' ? a.question?.question : a.status === 'working' ? a.live : a.summary;
+    const what = nowLine(a);
     return `<span class="ln"><b>${esc(a.title || a.project)}</b>${what ? ` · ${esc(what)}` : ''}</span>`;
   };
   return `<button class="wide ${u}" data-space="${esc(sp.id)}">
@@ -524,6 +578,7 @@ function agentMenu(id) {
   sheet.innerHTML = `<b class="sh">${esc(a.title || a.project)}<small>${esc(a.project)} · ${esc(a.session)}/${esc(a.paneId)}</small></b>
     <button data-m="term">Show terminal<small>The tab as it looks in herdr, live, with keys to drive it.</small></button>
     <button data-m="rename">Rename…<small>${a.name ? 'Clear the name to go back to the tab\'s name, or Claude\'s title.' : 'Names the pane, here and in herdr. The herdr tab keeps its own name.'}</small></button>
+    <button data-m="star">${state.starred.includes(a.id) ? 'Unstar<small>Take it off your list on home.</small>' : 'Star<small>Keep it on top of home, one tap away.</small>'}</button>
     ${finished && !isDone(a, state.marks) ? '<button data-m="done">Mark done<small>Off your list until it does something new.</small></button>' : ''}
     ${finished ? '<button data-m="clear">New session<small>Clears the conversation (/clear) in the same tab.</small></button>' : ''}
     ${a.copy && a.status !== 'blocked' ? '<button data-m="bring">Bring its work in…<small>Asks it to merge its branch into the shared folder.</small></button>' : ''}
@@ -536,6 +591,7 @@ function agentMenu(id) {
     closeSheet();
     if (m === 'term') location.hash = `t=${encodeURIComponent(a.id)}`;
     else if (m === 'rename') renameSheet(a);
+    else if (m === 'star') star(a.id);
     else if (m === 'done') markDone(a.id);
     else if (m === 'clear') clearSession(a.id);
     else if (m === 'bring') bringIn(a);
@@ -611,6 +667,7 @@ async function closeAgent(a) {
       try {
         const r = await agentCall(a.id, 'DELETE', null, own?.remove ? '?copy=remove' : '');
         drafts.set(a.id, '');
+        if (state.starred.includes(a.id)) setStarred(state.starred.filter(x => x !== a.id));
         if (state.openId === a.id) location.hash = spaceHash(a);
         toast(r.why ? `Closed, but its copy stayed: ${r.why}` : `Closed ${a.title || a.project}`, null, r.why ? 6000 : undefined);
       } catch (e) { toast(`Not closed: ${e.message}`, null, 5000); }
@@ -1330,7 +1387,9 @@ function renderSession() {
   if (!a) return;
   $('#s-title').textContent = a.title || a.project;
   const space = state.spaces.find(x => x.id === a.spaceId)?.label;
-  $('#back').setAttribute('aria-label', state.fromSearch === a.id ? 'Back to search' : `Back to ${space || 'spaces'}`);
+  $('#back').setAttribute('aria-label', state.fromHome === a.id ? (state.found ? 'Back to search' : 'Back to spaces') : `Back to ${space || 'spaces'}`);
+  $('#s-star').setAttribute('aria-pressed', String(state.starred.includes(a.id)));
+  renderSwitch(a);
   $('#s-sub').textContent = placeLine(a, space);
   const pill = $('#s-pill');
   pill.className = `pill ${pillClass(a)}`;
@@ -1486,7 +1545,7 @@ function route() {
   state.openId = id;
   if (id && state.jump?.id === id) { state.showAllTurns = true; state.wholeId = id; }
   else if (state.wholeId !== id) { state.wholeId = null; state.jump = null; state.hit = null; }
-  if (!id && !reviewId && !termId) state.fromSearch = null;
+  if (!id && !reviewId && !termId) state.fromHome = null;
   if (reviewId !== state.reviewId) { state.review = reviewId ? { c: null, open: new Set(), patches: new Map(), error: null } : null; $('#ch-scroll').scrollTop = 0; }
   state.reviewId = reviewId;
   if (termId !== state.termId) {
@@ -1611,7 +1670,7 @@ setInterval(() => { if (!document.hidden) sayVisible(true); }, 30_000);
 let pressT = null, pressed = false, px = 0, py = 0;
 document.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - px, e.clientY - py) > 10) clearTimeout(pressT); });
 // Long-press a space or an agent card for its menu; a suggestion chip for its text in the draft.
-const AGENT_CARD = '.card[data-id]';
+const AGENT_CARD = '.card[data-id],.starred[data-id]';
 const COPYABLE = '.answer > *,.you';
 const PRESSABLE = `[data-act],[data-space],${AGENT_CARD},${COPYABLE}`;
 // Start loading an agent as soon as a finger lands on it, so it's there by the tap.
@@ -1666,7 +1725,7 @@ document.addEventListener('click', e => {
 }, { capture: true });
 
 document.addEventListener('click', e => {
-  const el = e.target.closest('[data-space],[data-act],[data-done],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],[data-review],[data-file],[data-term],[data-tkey],.answer > *');
+  const el = e.target.closest('[data-space],[data-act],[data-done],[data-star],[data-unqueue],[data-open],[data-filter],[data-stop],[data-clear],[data-esc],[data-keys],[data-strip],[data-earlier],[data-review],[data-file],[data-term],[data-tkey],.answer > *');
   if (!el) return;
   if (el.dataset.space) location.hash = `s=${encodeURIComponent(el.dataset.space)}`;
   else if (el.dataset.act) {
@@ -1674,13 +1733,14 @@ document.addEventListener('click', e => {
     const chip = a?.suggestions?.[Number(el.dataset.i)];
     if (chip) act(a.id, chip);
   } else if (el.dataset.done) markDone(el.dataset.done);
+  else if (el.dataset.star) star(el.dataset.star);
   else if (el.dataset.unqueue) {
     fetch(`/api/agents/${encodeURIComponent(state.openId)}/queue/${encodeURIComponent(el.dataset.unqueue)}`, { method: 'DELETE' })
       .then(r => toast(r.ok ? 'Removed from the queue' : 'Already sent'));
   }
   else if (el.dataset.open) {
     const id = el.dataset.open;
-    state.fromSearch = el.closest('#found') ? id : null;
+    state.fromHome = el.closest('#herd,#s-switch') ? id : null;
     state.jump = el.dataset.at ? { id, at: el.dataset.at } : null;
     location.hash = `a=${encodeURIComponent(id)}`;
   }
@@ -1706,7 +1766,7 @@ document.addEventListener('click', e => {
   else if (el.closest('.answer') && !e.target.closest('a')) openSheet(el);
 });
 
-$('#back').onclick = () => { location.hash = state.fromSearch === state.openId ? '' : spaceHash(state.agents.get(state.openId) || state.detail?.agent); };
+$('#back').onclick = () => { location.hash = state.fromHome === state.openId ? '' : spaceHash(state.agents.get(state.openId) || state.detail?.agent); };
 $('#find').addEventListener('focus', () => { if (!state.found) { state.found = { q: '', terms: [], results: null }; render(); } });
 $('#find').addEventListener('input', () => { state.found ||= { q: '', terms: [], results: null }; findSoon(); });
 $('#find-f').onsubmit = e => { e.preventDefault(); $('#find').blur(); findSoon(0); };
@@ -1724,6 +1784,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) poll
 $('#ch-back').onclick = () => { location.hash = `a=${encodeURIComponent(state.reviewId)}`; };
 $('#ch-push').onclick = pushReviewed;
 $('#sp-back').onclick = () => { location.hash = ''; };
+$('#s-star').onclick = () => star(state.openId);
 $('#s-ttl').onclick = () => agentMenu(state.openId);
 $('#sp-new').onclick = () => newAgentSheet(state.spaceId);
 $('#new-space').onclick = newSpaceSheet;

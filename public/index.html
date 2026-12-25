@@ -27,6 +27,7 @@
     </header>
     <div class="scroll" id="found-scroll" hidden><div class="cards" id="found" aria-live="polite"></div></div>
     <div class="scroll" id="herd-scroll">
+      <section id="g-starred" hidden><div class="grp"><span>Starred</span></div><div class="starlist" id="starred"></div></section>
       <section id="g-asking" hidden><div class="grp"><span>Asking you</span></div><div class="cards" id="asking"></div></section>
       <section id="g-active" hidden><div class="grp"><span>Active</span></div><div class="wides" id="active"></div></section>
       <section id="g-spaces"><div class="grp"><span id="quiet-h">Quiet</span></div><div class="tiles" id="tiles"></div></section>
@@ -53,7 +54,9 @@
       <button class="back" id="back" aria-label="Back to the space"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
       <button class="ttl tap" id="s-ttl" aria-label="Session options" aria-haspopup="dialog"><b><span id="s-title"></span><svg class="chev" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></b><span id="s-sub"></span></button>
       <span class="pill" id="s-pill"></span>
+      <button class="star" id="s-star" aria-label="Star" aria-pressed="false"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/></svg></button>
     </header>
+    <nav class="switch" id="s-switch" aria-label="Starred conversations" hidden></nav>
     <div class="scroll" id="s-scroll"><div id="s-body"></div></div>
     <footer class="dock" id="dock">
       <div class="act" id="s-act" hidden>

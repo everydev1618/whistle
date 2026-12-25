@@ -74,6 +74,22 @@ export function arrangeSpaces(tiles, hiddenIds = [], now = Date.now()) {
   };
 }
 
+// Starred agents, in the order you starred them: a list that reshuffled as agents
+// worked would move under your thumb. Closed ones are left out.
+export function starredAgents(starred, agents) {
+  const byId = new Map(agents.map(a => [a.id, a]));
+  return starred.map(id => byId.get(id)).filter(Boolean);
+}
+
+// Stars an agent, or takes the star off. Also forgets agents that have closed, unless
+// their herdr session is only down and may bring them back.
+export function toggleStar(starred, id, agents, sessions) {
+  if (starred.includes(id)) return starred.filter(x => x !== id);
+  const here = new Set(agents.map(a => a.id));
+  const up = new Set(sessions.filter(s => s.running).map(s => s.name));
+  return [...starred.filter(x => here.has(x) || !up.has(x.split('/')[0])), id];
+}
+
 // Whether a message you sent is in the conversation yet. `after` is when the agent's
 // last turn ended as you sent it (the Mac's clock), so an older "yes" doesn't count
 // for a new one.

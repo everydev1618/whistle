@@ -87,12 +87,15 @@ curl -L -o ~/.config/whistle/models/ggml-large-v3-turbo-q5_0.bin \
 
 ### Spaces
 
-The home screen shows your herdr workspaces as **spaces**. Anything **asking you** a question is
-pinned to the top. Below it, **active** spaces show what's running and what just finished. Quiet
+The home screen shows your herdr workspaces as **spaces**. Conversations you **starred** come first,
+then anything **asking you** a question. Below it, **active** spaces show what's running and what just finished. Quiet
 spaces sit at the bottom as tiles.
 
 - **Search** finds open agents by name, space, what you or Claude said, and files changed, across every
   session. Use quotes for an exact phrase. Tap a match to open the conversation right there.
+- **Star** a conversation (the star at its top right, or long-press its card) to keep it at the top of
+  home. With two or more starred, a strip under the title switches straight between them. Tap the star
+  again when you're finished with it.
 - Tap a space to see its agents. **+ New agent** opens a new Claude tab there. Under **Works in**, give it
   **its own copy** of the project so it can't trip over the others (see below).
 - The **+** at the top makes a new space from a folder in `~/Code`, a new repo, or a GitHub clone.

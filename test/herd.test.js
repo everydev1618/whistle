@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placeLine, badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled } from '../public/herd.js';
+import { placeLine, badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled, starredAgents, toggleStar } from '../public/herd.js';
 
 const NOW = Date.parse('2026-11-08T20:00:00Z');
 const ago = h => new Date(NOW - h * 3600e3).toISOString();
@@ -159,4 +159,25 @@ test('the line under an agent\'s title says where it is in herdr, or what Claude
   assert.equal(placeLine({ title: 'Bugs', claudeTitle: 'Heading spacing', tab: 'Bugs', project: 'shop' }, 'Shop'), 'Shop · Heading spacing');
   assert.equal(placeLine({ title: 'Repo access', claudeTitle: 'Repo access', tab: 'Shared', project: 'shop' }, 'Shop'), 'Shop · Shared');
   assert.equal(placeLine({ title: 'Bugs', claudeTitle: '', tab: 'Bugs', project: 'shop' }), 'shop');
+});
+
+test('starred agents keep the order you starred them in, whatever they are doing', () => {
+  const agents = [ag('default/1', 'idle', 40), ag('default/2', 'blocked', 1), ag('default/3', 'working', 0)];
+  assert.deepEqual(ids(starredAgents(['default/3', 'default/1'], agents)), ['default/3', 'default/1']);
+  assert.deepEqual(ids(starredAgents(['default/gone', 'default/2'], agents)), ['default/2'], 'closed agents are left out');
+  assert.deepEqual(starredAgents([], agents), []);
+});
+
+test('starring adds to the end, and again takes it off', () => {
+  const agents = [ag('default/1', 'idle', 1), ag('default/2', 'idle', 1)];
+  const sessions = [{ name: 'default', running: true }];
+  assert.deepEqual(toggleStar(['default/1'], 'default/2', agents, sessions), ['default/1', 'default/2']);
+  assert.deepEqual(toggleStar(['default/1', 'default/2'], 'default/1', agents, sessions), ['default/2']);
+});
+
+test('starring forgets closed agents, but not ones whose session is only down', () => {
+  const agents = [ag('default/1', 'idle', 1)];
+  const sessions = [{ name: 'default', running: true }, { name: 'work', running: false }];
+  assert.deepEqual(toggleStar(['default/gone', 'work/9'], 'default/1', agents, sessions), ['work/9', 'default/1']);
+  assert.deepEqual(toggleStar(['default/9'], 'default/1', agents, []), ['default/9', 'default/1'], 'not connected yet');
 });
