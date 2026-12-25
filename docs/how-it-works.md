@@ -200,6 +200,18 @@ before sending the next. Queues are saved to `queue.json` in the state dir, wait
 agent asks a question, and are dropped only when the agent's pane is gone from a running
 herdr session.
 
+## Reading Claude's menus
+
+Claude doesn't write a question to its transcript until it's answered, so `src/screen.js` reads it off
+the pane. A menu is recognised by the key hints on the last line; herdr sometimes reports a pane with an
+open menu as done, and that line is then all that stops Whistle typing a queued message into it. Claude
+Code 2.1.358 redrew every menu (lowercase hints, `Ask · Header`, number keys for permissions and plans);
+both looks are supported. Pick-several questions carry `multi` and `on` per option, and permissions and
+plans carry `detail` (the command, diff or plan). Neither gets buttons on a card, so you see what
+you're answering. Anything else is shown as it is, with buttons for its keys.
+
+When an update breaks this, save the new screens to `test/fixtures/` and start from there.
+
 ## Own copies
 
 `src/copies.js` gives an agent its own git worktree at `<parent>/.worktrees/<project>/<name>`, on a new

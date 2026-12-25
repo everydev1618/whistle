@@ -142,7 +142,8 @@ on, how long it has been going, and **Stop**. If nothing new comes for a minute,
 - **Long-press a paragraph**, or one of your own messages, to copy it (or the whole answer) for an
   email, Slack or a text. To copy only a few words, select them in the preview.
 - **Questions** show up as buttons. Tap one to answer. When an agent asks several questions at
-  once, you'll see each one in turn, then a final Submit.
+  once, you'll see each one in turn, then a final Submit. If you can pick several, tap to tick them, then
+  Submit. Permission requests and plans show the command, edit or plan above the buttons.
 - **Screenshots:** the picture button attaches images from your phone, and the agent reads them.
 - **Drafts:** what you type is saved as you go, separately for each agent, even if the phone closes the
   app. Cards show a **Draft** line until you send it. Attached screenshots aren't saved this way.

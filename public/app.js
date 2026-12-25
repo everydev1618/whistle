@@ -1372,7 +1372,8 @@ function renderSession() {
   }
   else if (a.question) {
     html += `<div class="ask"><div class="ctx">Waiting on you · ${esc(a.question.header)}</div><div class="qq">${esc(a.question.question)}</div>
-      ${a.question.options.map(o => `<button data-keys="${esc(JSON.stringify(o.keys ?? [String(o.n)]))}"><b>${esc(o.label)}</b>${o.description ? `<span>${esc(o.description)}</span>` : ''}</button>`).join('')}</div>`;
+      ${a.question.detail ? `<div class="scr">${a.question.detail.map(l => `<div>${esc(l) || ' '}</div>`).join('')}</div>` : ''}
+      ${a.question.options.map(o => `<button data-keys="${esc(JSON.stringify(o.keys ?? [String(o.n)]))}"${'on' in o ? ` data-quiet aria-pressed="${o.on}"` : ''}><b>${'on' in o ? (o.on ? '☑ ' : '☐ ') : ''}${esc(o.label)}</b>${o.description ? `<span>${esc(o.description)}</span>` : ''}</button>`).join('')}</div>`;
   }
   else if (a.status === 'blocked') {
     html += `<div class="ask"><div class="ctx">Waiting on you</div><div class="qq">Claude is asking something Whistle can't read. Answer it in the terminal, or Dismiss (Esc) to cancel it.</div><button data-term="${esc(a.id)}"><b>Open the terminal</b></button></div>`;

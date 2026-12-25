@@ -33,6 +33,8 @@ function offerButtons(answer) {
 export function suggest({ status, question, transcript, cwd, vocab = DEFAULT_VOCAB }) {
   if (status === 'working') return [];
   if (status === 'blocked' && !question) return []; // a menu Whistle can't read: only Dismiss (Esc) helps
+  // Pick-several only toggles, and a permission or plan has more to it than the question: open those.
+  if (question?.multi || question?.detail) return [];
   if (question) {
     // Arrow menus get no default: the first choice there is often "No, exit".
     return question.options.map((o, i) => ({ label: o.label, hint: o.description, keys: o.keys ?? [String(o.n)], primary: i === 0 && !question.arrows }));

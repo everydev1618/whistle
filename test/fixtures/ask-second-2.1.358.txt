@@ -1,0 +1,13 @@
+⏺ Something said earlier
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Color ✔   Fruit   Submit
+
+  Which fruit?
+  ❯ 1. Apple
+       Crisp
+    2. Pear
+       Soft
+    3. Type something else
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel

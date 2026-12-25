@@ -91,3 +91,11 @@ test('an agent in its own copy is not offered a deploy: that would ship an unmer
   assert.deepEqual(suggest({ status: 'done', transcript, cwd: '/code/proj', vocab }).map(b => b.text), ['ship it']);
   assert.deepEqual(suggest({ status: 'done', transcript, cwd: '/code/.worktrees/proj/x', vocab }), []);
 });
+
+test('a pick-several question gets no one-tap answers: open it to see what is picked', () => {
+  assert.deepEqual(suggest({ status: 'blocked', question: { multi: true, options: [{ n: 1, label: 'Cheese', keys: ['1'] }] }, transcript: null }), []);
+});
+
+test('a permission or plan gets no one-tap yes: open it to see what it is for', () => {
+  assert.deepEqual(suggest({ status: 'blocked', question: { detail: ['rm -rf x'], options: [{ n: 1, label: 'Yes', keys: ['1'] }] }, transcript: null }), []);
+});

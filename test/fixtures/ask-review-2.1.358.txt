@@ -1,0 +1,12 @@
+⏺ Something said earlier
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Ask  Color ✔   Fruit ✔   Submit
+
+  Color:  Red
+  Fruit:  Apple
+
+  ❯ 1. Submit answers
+    2. Cancel
+
+  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel
