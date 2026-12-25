@@ -618,12 +618,13 @@ async function agentCall(id, method, body, query = '') {
   return data;
 }
 
-function renameAgent(id) {
+function renameAgent(id, opts) {
   const a = state.agents.get(id);
-  if (a) renameSheet(a);
+  if (a) renameSheet(a, opts);
 }
 
-function renameSheet(a) {
+// held: opened by a long press, with the finger still down.
+function renameSheet(a, { held = false } = {}) {
   closeSheet();
   const scrim = Object.assign(document.createElement('div'), { className: 'scrim' });
   const sheet = Object.assign(document.createElement('form'), { className: 'sheet make' });
@@ -645,8 +646,16 @@ function renameSheet(a) {
   };
   document.body.append(scrim, sheet);
   const input = $('#rn-name', sheet);
-  input.focus();
-  input.select();
+  if (!held) { input.focus(); input.select(); return; }
+  // Focusing or selecting text under a held finger brings up iOS's Copy / Select menu. Wait for
+  // it to lift, then put the caret at the end.
+  const lifted = new AbortController();
+  for (const ev of ['pointerup', 'touchend', 'touchcancel']) document.addEventListener(ev, () => {
+    lifted.abort();
+    if (!input.isConnected) return;
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, { signal: lifted.signal });
 }
 
 // Ask an agent in its own copy to merge its branch. The agent does it, so it can sort out conflicts.
@@ -1767,7 +1776,7 @@ document.addEventListener('pointerdown', e => {
   if (el.matches(COPYABLE) && (e.pointerType === 'mouse' || e.target.closest('a'))) return clearTimeout(pressT);
   px = e.clientX; py = e.clientY;
   clearTimeout(pressT);
-  const menu = el.dataset.space ? () => spaceMenu(el.dataset.space) : el.matches(AGENT_CARD) ? () => agentMenu(el.dataset.id) : el.matches(STAR_TAB) ? () => renameAgent(el.dataset.open) : el.matches(COPYABLE) ? () => copySheet(el) : null;
+  const menu = el.dataset.space ? () => spaceMenu(el.dataset.space) : el.matches(AGENT_CARD) ? () => agentMenu(el.dataset.id) : el.matches(STAR_TAB) ? () => renameAgent(el.dataset.open, { held: true }) : el.matches(COPYABLE) ? () => copySheet(el) : null;
   if (menu) {
     pressT = setTimeout(() => { pressed = true; getSelection()?.removeAllRanges(); navigator.vibrate?.(10); menu(); }, 450);
     return;
@@ -1800,6 +1809,8 @@ document.addEventListener('contextmenu', e => {
 
 // Letting go of a long press can count as a tap on whatever just opened under the finger. Drop that one tap.
 document.addEventListener('pointerdown', () => { pressed = false; }, { capture: true });
+// That tap's mousedown would also take the focus from a field the long press opened.
+document.addEventListener('mousedown', e => { if (pressed) e.preventDefault(); }, { capture: true });
 document.addEventListener('click', e => {
   if (!pressed) return;
   pressed = false;
