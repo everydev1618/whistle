@@ -76,7 +76,7 @@ export function parseQuestionScreen(text) {
   const lines = (text || '').split('\n');
   const last = lastLine(lines);
   const menu = last >= 0 && MENU_FOOTER.test(lines[last]);
-  if (menu && !OLD_FOOTER.test(lines[last])) return dialog(lines, last) ?? arrowMenu(lines, last);
+  if (menu && !OLD_FOOTER.test(lines[last])) return dialog(lines, last) ?? (/enter to (?:select|confirm)/.test(lines[last]) ? arrowMenu(lines, last) : null);
   return oldQuestion(lines) ?? (menu ? dialog(lines, last) : null);
 }
 

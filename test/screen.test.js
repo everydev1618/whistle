@@ -214,3 +214,10 @@ test('2.1.358: off the ticked rows number keys do nothing or get typed, so it mo
   const typed = v358('ask-multi').replace('❯ 1.', '  1.').replace('  3. [ ] Type something else', '❯ 3. [✔] ham');
   assert.deepEqual(brief(parseQuestionScreen(typed)), [['Cheese', ['up', 'up', 'space']], ['Olives', ['up', 'space']], ['Submit', ['down', 'enter']]]);
 });
+
+test('2.1.358: a settings list is not a question, so no button can change a setting in one tap', () => {
+  const s = v358('config-menu');
+  assert.equal(menuOnScreen(s), true);
+  assert.equal(parseQuestionScreen(s), null);
+  assert.deepEqual(menuScreen(s).options.map(o => o.label), ['↑', '↓', 'Enter']);
+});
