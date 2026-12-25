@@ -1291,7 +1291,7 @@ function renderSession() {
   const pill = $('#s-pill');
   pill.className = `pill ${pillClass(a)}`;
   pill.textContent = pillText(a);
-  pill.hidden = a.status === 'working'; // the activity bar says it, and the title needs the room
+  pill.hidden = a.status !== 'blocked'; // only when it needs you: the page shows the rest, and the title needs the room
   if ((a.status === 'done' || a.status === 'idle') && !isSeen(a, state.marks)) mark(a.id, 'seen');
 
   const scroller = $('#s-scroll');
