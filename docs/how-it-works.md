@@ -74,6 +74,7 @@ per pane, so Whistle polls `agent.list` on every session every 1.5s and diffs.
 | `POST /api/transcribe` | raw audio body (`audio/mp4` from iPhone, `audio/webm`, ≤25 MB) → `{ "text" }`, via whisper.cpp on this Mac. Empty text means nothing was said |
 | `POST /api/route` | `{ "text" }` → where something said on the home screen goes, picked by Haiku and checked against what's here: `{ kind: "space", spaceId }`, `{ kind: "folder", cwd }`, `{ kind: "init" }`, `{ kind: "clone", repo }` or `{ kind: "unsure" }`, each with `where`, `label` and `prompt` (what you said minus the routing words). Off when voice or next steps are off |
 | `POST /api/uploads` | raw image body (`content-type: image/png\|jpeg\|gif\|webp`, ≤25 MB) → `{ "path" }` on this Mac. The app adds `[Image: <path>]` lines to the prompt so the agent reads it |
+| `GET /api/uploads/:name` | a screenshot sent from the phone, so the conversation shows it instead of its path. 404 once it's cleared out |
 | `GET /api/push` | `{ key, subscribed }`: the VAPID public key, and whether the caller has a phone signed up. 503 `push_off` when off |
 | `POST /api/push/subscribe`, `/unsubscribe` | a `PushSubscription` as JSON / `{ endpoint }` |
 | `POST /api/push/presence` | `{ visible }`: the app is on screen, so hold pushes for this user. Lapses after a minute without another |

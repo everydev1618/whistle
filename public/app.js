@@ -5,7 +5,7 @@ import { marked } from './find.js';
 import { ansiRows, rowsHtml } from './term.js';
 import { patchRows, changesLine, pushButton } from './diff.js';
 import { Drafts, joined } from './drafts.js';
-import { withImages } from './attach.js';
+import { withImages, splitImages, oneLine } from './attach.js';
 import { clip, copyClip } from './copy.js';
 import { browserSupport, currentSubscription, enable as enablePush, disable as disablePush, worker as pushWorker } from './push.js';
 import { recordingType, releaseOutcome, spokenDraft, routeTitle, autoGo, brainstormPrompt, spokenIntent, AUTO_GO_MS, CANCEL_PX } from './voice.js';
@@ -29,7 +29,7 @@ const state = {
   hidden: localList('whistle.hidden'), // space ids hidden from home, saved on the server
   showHidden: false,
   details: new Map(),  // agentId -> last detail, so reopening an agent paints at once
-  pending: null,       // { id, text, sent, after, at } a message sent but not yet in the transcript
+  pending: null,       // { id, text, after, at } a message sent but not yet in the transcript
   changes: new Map(),  // agentId -> what a push would send, as last read from git
   reviewId: null,      // the agent whose changes page is open
   review: null,        // that page: { c, open: Set of paths, patches: Map, error }
@@ -209,9 +209,8 @@ function notSent(e) {
 // Your message shows in the conversation the moment you send it. If it still isn't
 // in the transcript after 20s and Claude never started working, it was lost on the
 // way (say into a menu Whistle couldn't see), so say so rather than just dropping it.
-// `sent` is what really goes out, when that isn't what to show (screenshots add their paths).
-function showPending(id, text, sent = text) {
-  const p = state.pending = { id, text, sent, after: state.agents.get(id)?.endedAt ?? null, at: Date.now() };
+function showPending(id, text) {
+  const p = state.pending = { id, text, after: state.agents.get(id)?.endedAt ?? null, at: Date.now() };
   setTimeout(() => {
     if (state.pending !== p) return;
     state.pending = null;
@@ -428,7 +427,7 @@ function workingCard(a) {
       <div class="meta"><span class="pill working">Working</span>${sessionTag(a)}<span class="proj">${esc(a.project)}</span><span class="ago">${a.steps ? `${a.steps} steps` : ''}</span></div>
       <button class="open" data-open="${esc(a.id)}"><h2>${esc(a.title)}</h2></button>
       ${a.live ? `<div class="live"><span>▸</span><span>${esc(a.live)}</span></div>` : ''}
-      ${a.queue?.length ? `<div class="next"><span>Next</span><span>${esc(a.queue[0].text)}</span>${a.queue.length > 1 ? `<span>+${a.queue.length - 1}</span>` : ''}</div>` : ''}
+      ${a.queue?.length ? `<div class="next"><span>Next</span><span>${esc(oneLine(a.queue[0].text))}</span>${a.queue.length > 1 ? `<span>+${a.queue.length - 1}</span>` : ''}</div>` : ''}
       ${draftLine(a.id)}
       <div class="bar"><i></i></div>
       <div class="chips"><button class="chip ${state.stopArmed === a.id ? 'warn' : 'ghost'}" data-stop="${esc(a.id)}">${state.stopArmed === a.id ? 'Tap to stop' : 'Stop'}</button></div>
@@ -972,6 +971,17 @@ async function loadDetail(opts) {
   }
 }
 
+// Your message, with the screenshots themselves rather than their paths.
+function youHtml(message, cls = '') {
+  const { text, images } = splitImages(message);
+  const shots = images.map((n, i) => `<img src="/api/uploads/${n}" alt="Screenshot ${i + 1}">`).join('');
+  return `<div class="you${cls}">${shots ? `<div class="shots">${shots}</div>` : ''}${esc(text)}</div>`;
+}
+// Screenshots are cleared from the Mac after a week. Errors on images don't bubble, so catch them on the way down.
+$('#s-body').addEventListener('error', e => {
+  if (e.target.matches?.('.shots img')) e.target.replaceWith(Object.assign(document.createElement('span'), { textContent: 'Screenshot no longer saved' }));
+}, true);
+
 function stripHtml(turn) {
   if (!turn.steps.length) return '';
   const files = Object.entries(turn.files);
@@ -1290,7 +1300,7 @@ function renderSession() {
     if (hidden > 0) html += `<button class="earlier" data-earlier>${state.showAllTurns ? '' : `Show ${Math.min(hidden, t.turns.length - turns.length)} earlier`}</button>`;
     turns.forEach((turn, i) => {
       const isLast = i === turns.length - 1;
-      html += `<section class="turn${turn.at && state.hit === turn.at ? ' hitturn' : ''}" data-turn="${esc(turn.at)}"><div class="you">${esc(turn.prompt)}</div>${stripHtml(turn)}`;
+      html += `<section class="turn${turn.at && state.hit === turn.at ? ' hitturn' : ''}" data-turn="${esc(turn.at)}">${youHtml(turn.prompt)}${stripHtml(turn)}`;
       const blocks = mdBlocks(turn.answer);
       if (blocks.length) html += `<div class="answer">${blocks.map(b => `<${b.tag} data-quote="${esc(b.text)}" data-copy="${esc(b.copy)}">${b.html}</${b.tag}>`).join('')}</div>`;
       if (isLast) html += diffHtml(turn);
@@ -1302,7 +1312,7 @@ function renderSession() {
   const p = state.pending;
   if (p?.id === a.id && d) {
     if (hasLanded(p, t?.turns)) state.pending = null;
-    else html += `<section class="turn"><div class="you pending">${esc(p.text)}</div></section>`;
+    else html += `<section class="turn">${youHtml(p.text, ' pending')}</section>`;
   }
   if (a.question?.screen) {
     // A menu Whistle can't turn into options: show it as it is and drive it with its keys.
@@ -1326,7 +1336,7 @@ function renderSession() {
     if (!isDone(a, state.marks)) dock += doneChip(a.id);
     dock += `<button class="chip ghost" data-clear="${esc(a.id)}">New session</button>`;
   }
-  $('#s-queue').innerHTML = (a.queue || []).map((q, i) => `<div class="qitem"><span class="qlabel">${i ? 'Then' : 'Next'}</span><span class="qtext">${esc(q.text)}</span><button class="qx" data-unqueue="${esc(q.id)}" aria-label="Cancel queued message">✕</button></div>`).join('');
+  $('#s-queue').innerHTML = (a.queue || []).map((q, i) => `<div class="qitem"><span class="qlabel">${i ? 'Then' : 'Next'}</span><span class="qtext">${esc(oneLine(q.text))}</span><button class="qx" data-unqueue="${esc(q.id)}" aria-label="Cancel queued message">✕</button></div>`).join('');
   // While it works, the composer queues instead of interrupting the turn.
   const queuing = a.status === 'working';
   $('#draft').placeholder = queuing ? 'Queue a message…' : 'Say something…';
@@ -1767,7 +1777,7 @@ $('#composer').addEventListener('submit', async e => {
       await api(`/api/agents/${encodeURIComponent(id)}/queue`, { text });
       if (state.openId !== id) toast(`Queued for ${state.agents.get(id)?.project || 'agent'}`); // you left while it uploaded
     } else {
-      if (!optimistic) { showPending(id, typed || 'Screenshot', text); render(); }
+      if (!optimistic) { showPending(id, text); render(); }
       await api(`/api/agents/${encodeURIComponent(id)}/prompt`, { text });
       state.sent.add(id);
       if (state.openId !== id) toast(`Sent to ${state.agents.get(id)?.project || 'agent'}`);

@@ -223,6 +223,21 @@ test('POST /api/uploads saves an image and returns its path on this Mac', async 
   } finally { s.close(); }
 });
 
+test('GET /api/uploads/:name shows a screenshot, or 404 once it is cleared out', async () => {
+  const uploads = { read: name => (name === 's.png' ? { type: 'image/png', body: Buffer.from('img') } : null) };
+  const s = createServer({ hub, allowedUsers: [], uploads, log: () => {} });
+  await new Promise(r => s.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${s.address().port}/api/uploads/`;
+  try {
+    const r = await fetch(url + 's.png');
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'image/png');
+    assert.match(r.headers.get('cache-control'), /private.*immutable/);
+    assert.equal(await r.text(), 'img');
+    assert.equal((await fetch(url + 'gone.png')).status, 404);
+  } finally { s.close(); }
+});
+
 test('the agent list and event stream carry the spaces', async () => {
   assert.deepEqual((await (await fetch(base + '/api/agents')).json()).spaces, [{ id: 'default/w1', label: 'proj' }]);
 });

@@ -109,6 +109,13 @@ export function createServer({ hub, folders = null, allowedUsers = [], prefs = n
         log(`${req.headers['tailscale-user-login'] || 'local'} uploaded ${path.basename(file)}`);
         return send(res, 201, { path: file });
       }
+      if (req.method === 'GET' && parts[1] === 'uploads' && parts.length === 3 && uploads) {
+        const img = uploads.read(decodeURIComponent(parts[2]));
+        if (!img) return fail(res, 404, 'not_found', 'That screenshot is gone.');
+        // The conversation redraws all the time; a saved screenshot never changes, so let the phone keep it.
+        res.writeHead(200, { 'content-type': img.type, 'cache-control': 'private, max-age=604800, immutable', 'x-content-type-options': 'nosniff' });
+        return res.end(img.body);
+      }
 
       if (req.method === 'POST' && parts[1] === 'transcribe' && parts.length === 2) {
         if (!transcriber) return fail(res, 503, 'voice_off', 'Voice is off on this Mac.');

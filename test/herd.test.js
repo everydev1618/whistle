@@ -140,8 +140,8 @@ test('a sent message has landed only once a turn newer than the send has it', ()
   assert.equal(hasLanded(p, undefined), false);
 });
 
-test('a screenshot message lands by what was really sent, not what is shown', () => {
-  const p = { text: 'Screenshot', sent: 'Look at this screenshot.\n\n[Image: /x.png]', after: null };
+test('a screenshot message lands with its paths', () => {
+  const p = { text: 'Look at this screenshot.\n\n[Image: /x.png]', after: null };
   assert.equal(hasLanded(p, [{ prompt: 'Look at this screenshot.\n\n[Image: /x.png]', at: '2026-01-01T00:00:09Z' }]), true);
 });
 

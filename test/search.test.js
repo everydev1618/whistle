@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, terms, searchDocs } from '../src/search.js';
+import { fold, terms, searchable, searchDocs } from '../src/search.js';
 import { marked } from '../public/find.js';
 
 const turn = (at, prompt, answer = '', files = []) => ({ at: `2026-12-${at}T10:00:00Z`, prompt, answer, files });
@@ -75,4 +75,9 @@ test('matches are marked for the page, with the rest escaped', () => {
 test('markdown marks are left out of what is shown', () => {
   const docs = [{ id: 'x', title: '', place: '', turns: [turn('01', '', '**Search `app.js`** now')] }];
   assert.equal(searchDocs(docs, 'search').results[0].hits[0].text, 'Search app.js now');
+});
+
+test("a screenshot's path is not part of what you said", () => {
+  const turns = [{ at: '2026-01-01T00:00:00Z', prompt: 'why is this red?\n\n[Image: /u/uploads/screenshot-20260101-000000-abc123.png]', answer: '', files: {} }];
+  assert.deepEqual(searchable(turns).map(x => x.text), ['why is this red?']);
 });

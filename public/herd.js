@@ -76,9 +76,9 @@ export function arrangeSpaces(tiles, hiddenIds = [], now = Date.now()) {
 
 // Whether a message you sent is in the conversation yet. `after` is when the agent's
 // last turn ended as you sent it (the Mac's clock), so an older "yes" doesn't count
-// for a new one. `sent` is the text that went out when it isn't what's shown.
+// for a new one.
 export const hasLanded = (pending, turns) => {
-  const text = (pending.sent ?? pending.text).trim();
+  const text = pending.text.trim();
   return !!turns?.some(t => t.prompt?.trim() === text && (!pending.after || t.at > pending.after));
 };
 

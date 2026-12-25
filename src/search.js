@@ -1,6 +1,7 @@
 // Finds agents by what was said in their conversations, their names, and the files they changed.
 import path from 'node:path';
 import { fold } from '../public/find.js';
+import { splitImages } from '../public/attach.js';
 
 export { fold };
 const MAX_HITS = 3;
@@ -20,7 +21,7 @@ function snippet(text, folded, found) {
 // A conversation boiled down to what can be searched, with the folded copy kept next to it.
 export function searchable(turns) {
   return turns.flatMap(t => [
-    { who: 'you', at: t.at, text: t.prompt },
+    { who: 'you', at: t.at, text: splitImages(t.prompt).text },
     { who: 'claude', at: t.at, text: t.answer },
     ...(Array.isArray(t.files) ? t.files : Object.keys(t.files || {})).map(f => ({ who: 'file', at: t.at, text: path.basename(f) })),
   ]).filter(x => x.text).map(x => ({ ...x, folded: fold(x.text) }));

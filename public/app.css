@@ -166,6 +166,10 @@ code { font-family: var(--f-mono); font-size: .86em }
 .earlier { all: unset; cursor: pointer; display: block; text-align: center; color: var(--accent); font-weight: 600; font-size: 13px; padding: 14px 0 0 }
 .turn { display: grid; gap: 10px; padding-top: 16px }
 .you { justify-self: end; max-width: 85%; background: var(--accent); color: var(--accent-ink); border-radius: 18px 18px 4px 18px; padding: 8px 13px; font-size: 14.5px; white-space: pre-wrap; overflow-wrap: anywhere }
+.shots { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 2px -5px }
+.shots:not(:last-child) { margin-bottom: 6px }
+.shots img { display: block; width: 108px; height: 160px; object-fit: cover; object-position: top; border-radius: 10px; background: var(--card) }
+.shots span { font-size: 12.5px; font-style: italic; opacity: .8; padding: 0 5px }
 .strip { border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden }
 .strip > button { width: 100%; border: 0; background: none; display: flex; gap: 10px; align-items: center; padding: 9px 12px; text-align: left; font-size: 13px }
 .ticks { display: flex; gap: 2px; flex-wrap: wrap; max-width: 45% }
