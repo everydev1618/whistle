@@ -153,11 +153,12 @@ code { font-family: var(--f-mono); font-size: .86em }
 .sheet.make [hidden] { display: none }
 
 /* session */
-.nav { display: flex; align-items: center; gap: 10px; min-height: calc(64px + var(--top)); padding: calc(12px + var(--top)) var(--gutter-r) 12px calc(var(--gutter-l) - 6px); border-bottom: 1px solid var(--line); background: var(--bg) }
+.nav { display: flex; align-items: center; gap: 10px; min-height: calc(76px + var(--top)); padding: calc(18px + var(--top)) var(--gutter-r) 14px calc(var(--gutter-l) - 6px); border-bottom: 1px solid var(--line); background: var(--bg) }
 .back { border: 0; background: none; color: var(--accent); font-weight: 700; font-size: 15px; padding: 8px 6px; flex: none; max-width: 34%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.ttl { min-width: 0; flex: 1; display: grid; gap: 2px }
+.back.bare { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; margin: 0 -4px 0 -6px }
+.ttl { min-width: 0; flex: 1; display: grid; gap: 4px }
 .ttl b { display: block; font-size: 17px; font-weight: 700; letter-spacing: -.01em; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.ttl > span { font-family: var(--f-mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block }
+.ttl > span { font-size: 13px; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block }
 .ttl.tap { border: 0; background: none; text-align: left; padding: 4px 8px; margin: -4px -8px; border-radius: 10px }
 .ttl.tap b { display: flex; align-items: center; gap: 4px }
 .ttl.tap b > span { overflow: hidden; text-overflow: ellipsis }

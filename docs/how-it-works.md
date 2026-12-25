@@ -67,7 +67,7 @@ per pane, so Whistle polls `agent.list` on every session every 1.5s and diffs.
 | `POST /api/agents/:id/keys` | `{ "keys": ["esc"] }` → `agent.send_keys` |
 | `GET /api/agents/:id/screen` | `{ text }`: the visible screen with ANSI colors. `?lines=N` (up to 1000) adds scrollback |
 | `POST /api/agents/:id/type` | `{ "text" }` → `pane.send_text`: one line typed as is, no Enter |
-| `PATCH /api/agents/:id` | `{ "name" }` → `pane.rename`; the pane label is shown in place of Claude's title. An empty name clears it |
+| `PATCH /api/agents/:id` | `{ "name" }` → `pane.rename`; the pane label is shown as the agent's title. Without one it's the herdr tab's name, or Claude's title if the tab is only numbered or holds several agents. An empty name clears it |
 | `DELETE /api/agents/:id` | `pane.close`: ends the Claude session; herdr closes the tab with its last pane |
 | `POST /api/agents/:id/queue` | `{ "text" }` → held until the agent finishes its turn, then sent |
 | `DELETE /api/agents/:id/queue/:item` | cancel a queued message |

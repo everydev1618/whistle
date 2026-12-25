@@ -96,9 +96,27 @@ test('an agent whose pane you named shows that name instead of Claude\'s title',
   assert.deepEqual(agents.map(a => [a.title, a.name ?? null]), [['Pricing', 'Pricing'], ['Claude says', null]]);
 });
 
-test('an older herdr without pane.list still lists its agents', async () => {
+test('an agent is titled with its herdr tab name, unless the tab is only numbered or shared', async () => {
+  const pane = (p, t) => ({ pane_id: `w1:${p}`, tab_id: `w1:${t}`, agent: 'claude', agent_status: 'idle', terminal_title_stripped: 'Claude says', cwd: '/x/proj', workspace_id: 'w1' });
   const fakeRpc = async (sock, method) => {
-    if (method === 'pane.list') throw new HerdrError('unknown_method', 'pane.list');
+    if (method === 'workspace.list') return { workspaces: [] };
+    if (method === 'pane.list') return { panes: [{ pane_id: 'w1:p5', label: 'Pricing' }] };
+    if (method === 'tab.list') return { tabs: [['t1', 'Bugs'], ['t2', '2'], ['t3', 'Shared'], ['t4', 'Clients']].map(([t, label]) => ({ tab_id: `w1:${t}`, label })) };
+    return { agents: [pane('p1', 't1'), pane('p2', 't2'), pane('p3', 't3'), pane('p4', 't3'), pane('p5', 't4')] };
+  };
+  const { agents } = await listAllAgents([{ name: 'default', socket: 'd' }], fakeRpc);
+  assert.deepEqual(agents.map(a => [a.title, a.tab, a.claudeTitle]), [
+    ['Bugs', 'Bugs', 'Claude says'],
+    ['Claude says', '2', 'Claude says'],
+    ['Claude says', 'Shared', 'Claude says'],
+    ['Claude says', 'Shared', 'Claude says'],
+    ['Pricing', 'Clients', 'Claude says'],
+  ]);
+});
+
+test('an older herdr without pane.list or tab.list still lists its agents', async () => {
+  const fakeRpc = async (sock, method) => {
+    if (method === 'pane.list' || method === 'tab.list') throw new HerdrError('unknown_method', method);
     if (method === 'workspace.list') return { workspaces: [] };
     return { agents: [{ pane_id: 'w1:p1', agent: 'claude', agent_status: 'idle', terminal_title_stripped: 'T', cwd: '/x/proj', workspace_id: 'w1' }] };
   };

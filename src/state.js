@@ -1,5 +1,5 @@
 // Compares two polls of the agent list and says what moved.
-const WATCHED = ['status', 'title'];
+const WATCHED = ['status', 'title', 'claudeTitle', 'tab'];
 
 export function diffAgents(prev, next) {
   const events = [];

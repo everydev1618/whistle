@@ -86,3 +86,10 @@ export const hasLanded = (pending, turns) => {
 // enough to go by: a quick turn, or a locked phone, misses that altogether.
 export const sendSettled = (was, now) => !now || now.status === 'working' || now.status === 'blocked'
   || was?.status !== now.status || was?.endedAt !== now.endedAt;
+
+// The line under an agent's title: its space, then what the title leaves out. That's
+// Claude's own title when yours is showing, otherwise the herdr tab it's in.
+export function placeLine(a, space) {
+  const tab = /^\d+$/.test(a.tab || '') ? `tab ${a.tab}` : a.tab !== a.title ? a.tab : '';
+  return [space || a.project, a.claudeTitle && a.claudeTitle !== a.title ? a.claudeTitle : tab].filter(Boolean).join(' · ');
+}

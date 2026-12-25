@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled } from '../public/herd.js';
+import { placeLine, badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled } from '../public/herd.js';
 
 const NOW = Date.parse('2026-11-08T20:00:00Z');
 const ago = h => new Date(NOW - h * 3600e3).toISOString();
@@ -152,4 +152,11 @@ test('an agent we sent to is settled once it moves, even if we missed it working
   assert.equal(sendSettled(was, { ...was, endedAt: 'b' }), true); // worked and finished while the phone was locked
   assert.equal(sendSettled({ status: 'blocked', endedAt: 'a' }, was), true); // dismissed its question
   assert.equal(sendSettled(was, undefined), true);
+});
+
+test('the line under an agent\'s title says where it is in herdr, or what Claude calls it', () => {
+  assert.equal(placeLine({ title: 'Repo access', claudeTitle: 'Repo access', tab: '1', project: 'shop' }, 'Shop'), 'Shop · tab 1');
+  assert.equal(placeLine({ title: 'Bugs', claudeTitle: 'Heading spacing', tab: 'Bugs', project: 'shop' }, 'Shop'), 'Shop · Heading spacing');
+  assert.equal(placeLine({ title: 'Repo access', claudeTitle: 'Repo access', tab: 'Shared', project: 'shop' }, 'Shop'), 'Shop · Shared');
+  assert.equal(placeLine({ title: 'Bugs', claudeTitle: '', tab: 'Bugs', project: 'shop' }), 'shop');
 });

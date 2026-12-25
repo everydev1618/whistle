@@ -55,9 +55,13 @@ export function findSessions(configDir) {
   return out;
 }
 
-// label: the name you gave the pane in herdr or Whistle. It wins over the title
-// Claude sets, which changes as the conversation goes.
-export function toAgent(session, a, label = '') {
+// label: the name you gave the pane in herdr or Whistle. tab: its herdr tab's label, and
+// whether the agent is alone in it. The title is the pane's name, else the tab's, so it
+// matches what herdr shows; else the one Claude sets, which changes as the conversation
+// goes. A tab nobody named is only a number in herdr, which says nothing as a title.
+export function toAgent(session, a, label = '', tab = { label: '', alone: true }) {
+  const claudeTitle = a.terminal_title_stripped || a.terminal_title || '';
+  const tabName = tab.alone && !/^\d*$/.test(tab.label) ? tab.label : '';
   return {
     id: `${session}/${a.pane_id}`,
     session,
@@ -67,7 +71,9 @@ export function toAgent(session, a, label = '') {
     tabId: a.tab_id,
     agent: a.agent,
     status: a.agent_status,
-    title: label || a.terminal_title_stripped || a.terminal_title || '',
+    title: label || tabName || claudeTitle,
+    claudeTitle,
+    tab: tab.label,
     ...(label ? { name: label } : {}),
     cwd: a.cwd,
     project: (a.cwd || '').split('/').filter(Boolean).pop() || '',
@@ -84,14 +90,17 @@ export function toSpace(session, w) {
 export async function listAllAgents(sessions, call = rpc) {
   const results = await Promise.all(sessions.map(async s => {
     try {
-      const [r, w, p] = await Promise.all([
+      const [r, w, p, t] = await Promise.all([
         call(s.socket, 'agent.list', {}, { timeoutMs: 3000 }),
         call(s.socket, 'workspace.list', {}, { timeoutMs: 3000 }),
         call(s.socket, 'pane.list', {}, { timeoutMs: 3000 }).catch(() => ({})), // only for names
+        call(s.socket, 'tab.list', {}, { timeoutMs: 3000 }).catch(() => ({})), // likewise
       ]);
       const labels = new Map((p.panes || []).filter(x => x.label).map(x => [x.pane_id, x.label]));
+      const tabs = new Map((t.tabs || []).map(x => [x.tab_id, x.label || '']));
+      const inTab = id => ({ label: tabs.get(id) || '', alone: r.agents.filter(x => x.tab_id === id).length === 1 });
       const spaces = (w.workspaces || []).map(x => toSpace(s.name, x)).sort((a, b) => a.number - b.number);
-      return { name: s.name, running: true, agents: (r.agents || []).map(a => toAgent(s.name, a, labels.get(a.pane_id))), spaces };
+      return { name: s.name, running: true, agents: (r.agents || []).map(a => toAgent(s.name, a, labels.get(a.pane_id), inTab(a.tab_id))), spaces };
     } catch {
       return { name: s.name, running: false, agents: [], spaces: [] };
     }

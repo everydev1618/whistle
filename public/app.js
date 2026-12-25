@@ -1,5 +1,5 @@
 import { mdBlocks } from './md.js';
-import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled } from './herd.js';
+import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled, placeLine } from './herd.js';
 import { activity } from './activity.js';
 import { marked } from './find.js';
 import { ansiRows, rowsHtml } from './term.js';
@@ -504,7 +504,7 @@ function agentMenu(id) {
   const sheet = Object.assign(document.createElement('div'), { className: 'sheet' });
   sheet.innerHTML = `<b class="sh">${esc(a.title || a.project)}<small>${esc(a.project)} · ${esc(a.session)}/${esc(a.paneId)}</small></b>
     <button data-m="term">Show terminal<small>The tab as it looks in herdr, live, with keys to drive it.</small></button>
-    <button data-m="rename">Rename…<small>${a.name ? 'Clear the name to go back to Claude\'s own title.' : 'Shown here and in herdr in place of Claude\'s title.'}</small></button>
+    <button data-m="rename">Rename…<small>${a.name ? 'Clear the name to go back to the tab\'s name, or Claude\'s title.' : 'Names the pane, here and in herdr. The herdr tab keeps its own name.'}</small></button>
     ${finished && !isDone(a, state.marks) ? '<button data-m="done">Mark done<small>Off your list until it does something new.</small></button>' : ''}
     ${finished ? '<button data-m="clear">New session<small>Clears the conversation (/clear) in the same tab.</small></button>' : ''}
     <button data-m="close" class="del">Close…<small>Ends this Claude session and closes its tab in herdr.</small></button>
@@ -534,7 +534,7 @@ function renameSheet(a) {
   const sheet = Object.assign(document.createElement('form'), { className: 'sheet make' });
   sheet.innerHTML = `<b class="ct">Rename</b>
     <input id="rn-name" value="${esc(a.name || a.title || '')}" placeholder="${esc(a.project)}" autocomplete="off" maxlength="80" enterkeyhint="done">
-    <p class="note">Leave it empty to show Claude's own title again.</p>
+    <p class="note">Leave it empty to show the tab's name again, or Claude's title if the tab has none.</p>
     <button class="go" type="submit">Save</button>
     <button type="button" data-cancel>Cancel</button>`;
   scrim.onclick = closeSheet;
@@ -545,7 +545,7 @@ function renameSheet(a) {
     closeSheet();
     try {
       await agentCall(a.id, 'PATCH', { name });
-      toast(name ? `Renamed to ${name}` : 'Showing Claude\'s title again');
+      toast(name ? `Renamed to ${name}` : 'Name cleared');
     } catch (err) { toast(`Not renamed: ${err.message}`, null, 5000); }
   };
   document.body.append(scrim, sheet);
@@ -1280,8 +1280,9 @@ function renderSession() {
   const a = state.agents.get(state.openId) || d?.agent;
   if (!a) return;
   $('#s-title').textContent = a.title || a.project;
-  $('#back').textContent = state.fromSearch === a.id ? '‹ Search' : `‹ ${state.spaces.find(x => x.id === a.spaceId)?.label || 'Spaces'}`;
-  $('#s-sub').textContent = `${a.project} · ${a.session}/${a.paneId}`;
+  const space = state.spaces.find(x => x.id === a.spaceId)?.label;
+  $('#back').setAttribute('aria-label', state.fromSearch === a.id ? 'Back to search' : `Back to ${space || 'spaces'}`);
+  $('#s-sub').textContent = placeLine(a, space);
   const pill = $('#s-pill');
   pill.className = `pill ${pillClass(a)}`;
   pill.textContent = pillText(a);

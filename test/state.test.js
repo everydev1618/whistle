@@ -23,3 +23,8 @@ test('no events when nothing moved', () => {
   const prev = new Map([['x', a('x', 'idle')]]);
   assert.deepEqual(diffAgents(prev, [a('x', 'idle')]), []);
 });
+
+test('a new title from Claude is a change even when the tab name is the heading', () => {
+  const a = { id: 'd/w1:p1', status: 'working', title: 'Bugs', claudeTitle: 'One' };
+  assert.deepEqual(diffAgents(new Map([[a.id, a]]), [{ ...a, claudeTitle: 'Two' }]).map(e => e.type), ['changed']);
+});

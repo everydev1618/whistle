@@ -314,7 +314,7 @@ export class Hub extends EventEmitter {
           texts = have.texts;
         } catch { /* transcript gone; its name can still match */ }
       }
-      docs.push({ id: a.id, title: a.title, place: `${labels.get(a.spaceId) || ''} ${a.project}`, texts });
+      docs.push({ id: a.id, title: a.title, place: `${labels.get(a.spaceId) || ''} ${a.project} ${a.claudeTitle || ''}`, texts });
     }
     for (const f of this.#texts.keys()) if (!used.has(f)) this.#texts.delete(f);
     return searchDocs(docs, q);
