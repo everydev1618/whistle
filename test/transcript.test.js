@@ -139,3 +139,23 @@ test('interrupting Claude does not start a turn of its own', () => {
     assert.deepEqual(t.turns.map(x => [x.prompt, x.answer, x.endedAt]), [['fix it', 'On it', '2026-01-01T00:00:03Z']]);
   }
 });
+
+const pasted = (s, id = 'f674') => `\n\n<pasted_content id="${id}">\n${s}\n</pasted_content id="${id}">\n`;
+
+test('a message Claude Code took for a paste is still something you said', () => {
+  const t = parseTranscript([
+    user('<command-name>/clear</command-name>'),
+    user(pasted('got this: Hi.\n\nCan you resend it?')),
+    asst([{ type: 'text', text: 'Resent.' }]),
+  ]);
+  assert.deepEqual(t.turns.map(x => [x.prompt, x.answer]), [['got this: Hi.\n\nCan you resend it?', 'Resent.']]);
+});
+
+test('pastes show without their tags, whatever is in them', () => {
+  const prompt = s => parseTranscript([user(s)]).turns[0]?.prompt;
+  assert.equal(prompt(`fix this:${pasted('<div>hi</div>')}\nthanks`), 'fix this:\n\n<div>hi</div>\n\nthanks');
+  assert.equal(prompt(pasted('<command-name>/clear</command-name>')), '<command-name>/clear</command-name>', 'a pasted command is only text');
+  assert.equal(prompt(`${pasted('one', 'a1')}${pasted('two', 'b2')}`), 'one\n\n\ntwo');
+  assert.equal(prompt(`<command-name>/plan</command-name><command-args>do${pasted('this')}</command-args>`), '/plan do\n\nthis');
+  assert.equal(prompt('what is <pasted_content id="x">?'), 'what is <pasted_content id="x">?');
+});

@@ -33,6 +33,11 @@ export function describeStep(tool, input = {}) {
   }
 }
 
+// Claude Code wraps what it takes for a paste, which includes long messages from Whistle,
+// in tags that both carry the same id. They're for the model; show what's inside.
+const PASTED = /<pasted_content id="([^"]*)">\n?([\s\S]*?)\n?<\/pasted_content id="\1">/g;
+const unwrap = s => s.replace(PASTED, (_, _id, inside) => inside).trim();
+
 // Returns the prompt text for a real user entry, '' for entries to ignore,
 // or { clear: true } for /clear.
 function promptOf(entry) {
@@ -46,12 +51,14 @@ function promptOf(entry) {
   } else return '';
   text = text.trim();
   if (/^\[Request interrupted by user[^\]]*\]$/.test(text)) return ''; // Stop, not something you said
+  // Settled before the checks below, so a paste of HTML or of a command stays just text.
+  if (!text.startsWith('<command-') && unwrap(text) !== text) return unwrap(text);
   const cmd = text.match(/<command-name>([^<]*)<\/command-name>/);
   if (cmd) {
     const name = cmd[1].trim();
     if (name === '/clear') return { clear: true };
     if (LOCAL_COMMANDS.has(name)) return '';
-    const args = (text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || '').trim();
+    const args = unwrap(text.match(/<command-args>([\s\S]*?)<\/command-args>/)?.[1] || '');
     return args ? `${name} ${args}` : name;
   }
   const bash = text.match(/^<bash-input>([\s\S]*?)<\/bash-input>/);

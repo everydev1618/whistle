@@ -181,3 +181,7 @@ test('starring forgets closed agents, but not ones whose session is only down', 
   assert.deepEqual(toggleStar(['default/gone', 'work/9'], 'default/1', agents, sessions), ['work/9', 'default/1']);
   assert.deepEqual(toggleStar(['default/9'], 'default/1', agents, []), ['default/9', 'default/1'], 'not connected yet');
 });
+
+test('a sent message has landed even if Claude Code spaced its lines differently', () => {
+  assert.equal(hasLanded({ text: 'fix this:\nline two', after: null }, [{ prompt: 'fix this:\n\nline two', at: '2026-01-01T00:00:09Z' }]), true);
+});

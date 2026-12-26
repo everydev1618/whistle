@@ -94,8 +94,8 @@ export function toggleStar(starred, id, agents, sessions) {
 // last turn ended as you sent it (the Mac's clock), so an older "yes" doesn't count
 // for a new one.
 export const hasLanded = (pending, turns) => {
-  const text = pending.text.trim();
-  return !!turns?.some(t => t.prompt?.trim() === text && (!pending.after || t.at > pending.after));
+  const same = s => s?.replace(/\s+/g, ' ').trim(); // Claude Code can add blank lines around a paste
+  return !!turns?.some(t => same(t.prompt) === same(pending.text) && (!pending.after || t.at > pending.after));
 };
 
 // Whether an agent you sent something to has moved since. Seeing it working isn't
