@@ -333,6 +333,11 @@ mark { background: var(--blocked-soft); color: inherit; border-radius: 3px; padd
 #composer .attach { grid-area: 2 / 1 }
 #composer .mic { grid-area: 2 / 3 }
 #composer .send { grid-area: 1 / 4 / 3 / 5; align-self: end; width: 72px; height: 72px; border-radius: 14px; font-size: 34px; line-height: 1 }
+/* While you type on a phone, the keyboard's own Send does the job, so the text gets the room. */
+@media (hover: none) and (pointer: coarse) {
+  #composer:has(textarea:focus) { grid-template-columns: auto 1fr auto }
+  #composer:has(textarea:focus) .send { display: none }
+}
 .ic { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); display: grid; place-items: center; flex: none; font-size: 17px; font-weight: 800 }
 .ic.attach { color: var(--ink); font-weight: 400 }
 .ic.send { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }

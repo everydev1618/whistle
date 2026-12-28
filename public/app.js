@@ -1897,6 +1897,7 @@ function setDraft(id, text) {
   if (state.openId === id) { draft.value = text; grow(draft); }
 }
 draft.addEventListener('input', () => { grow(draft); if (state.openId) drafts.set(state.openId, draft.value); });
+for (const ev of ['focus', 'blur']) draft.addEventListener(ev, () => grow(draft)); // Send comes and goes on a phone, so the lines rewrap
 draft.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); } });
 // ---------- screenshots ----------
 // Picked or pasted images wait as thumbnails above the composer and go up when you send.
