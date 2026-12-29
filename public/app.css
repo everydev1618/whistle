@@ -326,21 +326,19 @@ mark { background: var(--blocked-soft); color: inherit; border-radius: 3px; padd
 .next span:nth-child(3) { color: var(--muted); flex: none }
 .dock .row .chip { flex: none }
 .composer { display: flex; gap: 8px; align-items: flex-end; margin: 0 }
-/* Text over the small buttons, with a big square Send beside both. */
-#composer { display: grid; grid-template-columns: auto 1fr auto auto; gap: 6px 8px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); padding: 6px }
+/* The text gets the full width, with the buttons on their own row under it. */
+#composer { display: grid; grid-template-columns: auto 1fr auto; gap: 6px 8px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); padding: 6px }
 #composer:focus-within { border-color: var(--accent) }
 #composer textarea { grid-area: 1 / 1 / 2 / 4; min-width: 0; resize: none; border: 0; outline: 0; padding: 6px 8px 2px; font: inherit; font-size: 16px; background: transparent; color: var(--ink); max-height: 140px; line-height: 1.35 }
+#composer .ic { width: 44px; height: 44px }
 #composer .attach { grid-area: 2 / 1 }
-#composer .mic { grid-area: 2 / 3 }
-#composer .send { grid-area: 1 / 4 / 3 / 5; align-self: end; width: 72px; height: 72px; border-radius: 14px; font-size: 34px; line-height: 1 }
-/* On a phone, Send only shows when it's needed: the keyboard is away and there's a draft or a
-   screenshot to send. While you type, the keyboard has its own. */
-@media (hover: none) and (pointer: coarse) {
-  #composer:has(textarea:focus), .attached:empty + #composer:has(textarea:placeholder-shown) {
-    grid-template-columns: auto 1fr auto;
-    .send { display: none }
-  }
-}
+/* One spot, two buttons: the mic, until there's something to send. A mic that's in use stays. */
+#composer .mic, #composer .send { grid-area: 2 / 3; animation: swap .22s var(--spring) }
+#composer .send { font-size: 22px }
+#composer:has(.mic.on, .mic.busy) .send, .attached:empty + #composer:has(textarea:placeholder-shown) .send { display: none }
+#composer:not(:has(.mic.on, .mic.busy)):has(textarea:not(:placeholder-shown)) .mic,
+.attached:not(:empty) + #composer:not(:has(.mic.on, .mic.busy)) .mic { display: none }
+@keyframes swap { from { transform: scale(.5); opacity: 0 } }
 .ic { width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); display: grid; place-items: center; flex: none; font-size: 17px; font-weight: 800 }
 .ic.attach { color: var(--ink); font-weight: 400 }
 .ic.send { background: var(--accent); color: var(--accent-ink); border-color: var(--accent) }
@@ -394,6 +392,9 @@ button:active, .chip:active, .tile:active, .wide:active, .rest:active, .card .op
 @keyframes toast-in { from { transform: translate(-50%, 16px) scale(.9); opacity: 0 } to { transform: translate(-50%, 0); opacity: 1 } }
 
 .you.pending { opacity: .7; animation: bubble .34s var(--spring); transform-origin: bottom right }
+.you.pending.flew { animation: none }
+#s-body.flying .you.pending { visibility: hidden }
+.you.flight { position: fixed; z-index: 15; margin: 0; max-width: none; box-sizing: border-box; pointer-events: none }
 @keyframes bubble { from { transform: scale(.6) translateY(10px); opacity: 0 } to { transform: none; opacity: .7 } }
 .pill { transition: background-color .25s, color .25s }
 
@@ -405,7 +406,7 @@ button:active, .chip:active, .tile:active, .wide:active, .rest:active, .card .op
 
 @media (prefers-reduced-motion: reduce) {
   .bar i, .pill.working::before, .ticks i.run, .tile .st .d-wk::before, .wide .st .d-wk::before, .loading i { animation: none }
-  .view, .viewer, .sheet, .scrim, .toast, .you.pending, .card.sent { animation: none !important }
+  .view, .viewer, .sheet, .scrim, .toast, .you.pending, .card.sent, #composer .ic { animation: none !important }
   .card, button, .chip, .tile, .wide, .rest { transition: none }
 }
 

@@ -1446,7 +1446,7 @@ function renderSession() {
   const p = state.pending;
   if (p?.id === a.id && d) {
     if (hasLanded(p, t?.turns)) state.pending = null;
-    else html += `<section class="turn">${youHtml(p.text, ' pending')}</section>`;
+    else html += `<section class="turn">${youHtml(p.text, p.flew ? ' pending flew' : ' pending')}</section>`;
   }
   if (a.question?.screen) {
     // A menu Whistle can't turn into options: show it as it is and drive it with its keys.
@@ -1897,7 +1897,6 @@ function setDraft(id, text) {
   if (state.openId === id) { draft.value = text; grow(draft); }
 }
 draft.addEventListener('input', () => { grow(draft); if (state.openId) drafts.set(state.openId, draft.value); });
-for (const ev of ['focus', 'blur']) draft.addEventListener(ev, () => grow(draft)); // Send comes and goes on a phone, so the lines rewrap
 draft.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#composer').requestSubmit(); } });
 // ---------- screenshots ----------
 // Picked or pasted images wait as thumbnails above the composer and go up when you send.
@@ -1952,6 +1951,32 @@ draft.addEventListener('paste', e => {
   attach(imgs);
 });
 
+$('#send').addEventListener('mousedown', e => e.preventDefault()); // keep the phone's keyboard up
+
+// What you sent slides up out of the box to its place in the conversation, or, queued, up
+// and away. It's a copy that moves: the conversation can be redrawn halfway.
+const boxTop = () => draft.getBoundingClientRect().top;
+function flyUp(message, from, { queued = false } = {}) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const scroller = $('#s-scroll'), body = $('#s-body');
+  scroller.scrollTop = scroller.scrollHeight; // you may have been reading further up
+  const bubble = queued ? null : $('.you.pending', body);
+  bubble?.classList.add('flew'); // its own pop-in starts it small, which would be measured
+  const to = bubble?.getBoundingClientRect();
+  if (!queued && (!to || to.top < scroller.getBoundingClientRect().top)) return; // too tall to fly
+  const el = document.createElement('div');
+  el.innerHTML = youHtml(message, ' flight');
+  const ghost = el.firstElementChild;
+  if (to) Object.assign(ghost.style, { left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px` });
+  else Object.assign(ghost.style, { right: '16px', top: `${from - 70}px`, maxWidth: '85%', maxHeight: '140px', overflow: 'hidden' });
+  document.body.append(ghost);
+  if (to) { state.pending.flew = true; body.classList.add('flying'); }
+  const start = `translateY(${from - (to ? to.top : from - 70)}px)`;
+  const done = () => { ghost.remove(); if (!$('.you.flight:not([data-queued])')) body.classList.remove('flying'); };
+  if (queued) ghost.dataset.queued = '';
+  ghost.animate([{ transform: start, opacity: 1 }, { transform: 'none', opacity: queued ? 0 : .7 }], { duration: 380, easing: 'cubic-bezier(.2, .9, .3, 1)' }).finished.then(done, done);
+}
+
 $('#composer').addEventListener('submit', async e => {
   e.preventDefault();
   const id = state.openId;
@@ -1960,6 +1985,7 @@ $('#composer').addEventListener('submit', async e => {
   const before = draft.value, typed = before.trim(), shots = picsOf(id);
   if (!typed && !shots.length) return;
   // The box empties now, but the draft stays saved until the message is really on its way.
+  const from = boxTop();
   drafts.set(id, before);
   draft.value = '';
   grow(draft);
@@ -1968,6 +1994,7 @@ $('#composer').addEventListener('submit', async e => {
   if (optimistic) {
     if (!queuing) { showPending(id, typed); state.sent.add(id); }
     renderSession();
+    flyUp(typed, from, { queued: queuing });
   }
   try {
     let text = typed;
@@ -1980,7 +2007,7 @@ $('#composer').addEventListener('submit', async e => {
       await api(`/api/agents/${encodeURIComponent(id)}/queue`, { text });
       if (state.openId !== id) toast(`Queued for ${state.agents.get(id)?.project || 'agent'}`); // you left while it uploaded
     } else {
-      if (!optimistic) { showPending(id, text); render(); }
+      if (!optimistic) { showPending(id, text); render(); if (state.openId === id) flyUp(text, boxTop()); }
       await api(`/api/agents/${encodeURIComponent(id)}/prompt`, { text });
       state.sent.add(id);
       if (state.openId !== id) toast(`Sent to ${state.agents.get(id)?.project || 'agent'}`);
