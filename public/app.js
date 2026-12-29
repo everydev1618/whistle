@@ -1,6 +1,6 @@
 import { mdBlocks } from './md.js';
 import { badgeCount, groupAgents, isSeen, isDone, turnKey, spaceTiles, spaceAgents, arrangeSpaces, hasLanded, sendSettled, placeLine, starredAgents, toggleStar } from './herd.js';
-import { activity } from './activity.js';
+import { activity, settle } from './activity.js';
 import { marked } from './find.js';
 import { ansiRows, rowsHtml } from './term.js';
 import { patchRows, changesLine, pushButton } from './diff.js';
@@ -1389,22 +1389,29 @@ async function pushReviewed() {
 }
 
 // The activity bar above the composer. Its elements stay put and only their text changes,
-// so the once-a-second tick and every redraw leave the animation running.
+// so the tick and every redraw leave the dot breathing. The steps come with the conversation
+// as they happen; the tick asks nobody for anything, it only moves the words and minutes on.
+let saying = null; // the label that's up: { id, label, at }
 function renderActivity() {
   const a = state.agents.get(state.openId) || state.detail?.agent;
   const turns = state.detail?.transcript?.turns;
   const act = activity(a, { turn: turns?.at(-1), pending: state.pending?.id === a?.id ? state.pending : null });
   $('#s-act').hidden = !act;
-  if (!act) return;
-  $('#act-label').textContent = act.label;
-  $('#act-detail').textContent = act.detail;
+  if (!act) { saying = null; return; }
+  const was = saying, label = $('#act-label'), detail = $('#act-detail');
+  saying = settle(was, a.id, act.label);
+  if (label.textContent !== saying.label) {
+    label.textContent = saying.label;
+    if (was?.id === a.id) label.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' });
+  }
+  if (detail.textContent !== act.detail) detail.textContent = act.detail;
   const armed = state.stopArmed === a.id;
   const btn = $('#act-stop');
   btn.dataset.stop = a.id;
   btn.className = `chip ${armed ? 'warn' : 'ghost'}`;
   btn.textContent = armed ? 'Tap to stop' : 'Stop';
 }
-setInterval(() => { if (state.openId && !document.hidden) renderActivity(); }, 1000);
+setInterval(() => { if (state.openId && !document.hidden && !$('#s-act').hidden) renderActivity(); }, 2000);
 
 function renderSession() {
   const d = state.detail;
